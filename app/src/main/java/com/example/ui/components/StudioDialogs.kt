@@ -27,10 +27,15 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.SystemUpdateAlt
+import com.example.update.AppReleaseInfo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -411,6 +416,101 @@ fun ResetConfirmDialog(
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text("റദ്ദാക്കുക")
+            }
+        },
+    )
+}
+
+@Composable
+fun UpdateAvailableDialog(
+    currentVersion: String,
+    release: AppReleaseInfo,
+    onDownloadUpdate: (String) -> Unit,
+    onOpenReleasePage: (String) -> Unit,
+    onSkipVersion: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.SystemUpdateAlt,
+                contentDescription = null,
+                tint = ElectricCyan,
+                modifier = Modifier.size(28.dp),
+            )
+        },
+        title = {
+            Text(
+                text = "പുതിയ പതിപ്പ് ലഭ്യമാണ് (${release.tagName})",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 260.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "ഇപ്പോഴത്തെ പതിപ്പ്: v$currentVersion  →  പുതിയത്: ${release.tagName}" +
+                        if (release.formattedSize.isNotBlank()) " (${release.formattedSize})" else "",
+                    color = ElectricCyan,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                )
+                if (release.releaseNotes.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = StudioSurfaceDeep,
+                        border = BorderStroke(1.dp, StudioBorder),
+                    ) {
+                        Text(
+                            text = release.releaseNotes,
+                            color = TextMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(10.dp),
+                        )
+                    }
+                } else {
+                    Text(
+                        text = "പുതിയ ഫീച്ചറുകളും ബഗ് പരിഹാരങ്ങളും ഉൾപ്പെടുത്തിയ പുതിയ APK ലഭ്യമാണ്.",
+                        color = TextMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onDownloadUpdate(release.primaryActionUrl) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = ElectricCyan,
+                    contentColor = Color.Black,
+                ),
+                modifier = Modifier.testTag("confirm_download_update_button"),
+            ) {
+                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (release.apkDownloadUrl != null) "APK Update" else "Open Release")
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (release.apkDownloadUrl != null) {
+                    TextButton(onClick = { onOpenReleasePage(release.releasePageUrl) }) {
+                        Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Notes")
+                    }
+                }
+                TextButton(onClick = onSkipVersion) {
+                    Text("Skip")
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Later")
+                }
             }
         },
     )

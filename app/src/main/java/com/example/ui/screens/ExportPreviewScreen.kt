@@ -25,9 +25,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.filled.SystemUpdateAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,6 +42,8 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -77,6 +81,10 @@ fun ExportPreviewScreen(
     onApplyAvgSize: () -> Unit,
     onExportToUri: (Uri) -> Unit,
     onRequestResetAll: () -> Unit,
+    onAutoUpdateToggle: (Boolean) -> Unit,
+    onUpdateRepoChange: (String) -> Unit,
+    onCheckUpdatesNow: () -> Unit,
+    onOpenUpdateDialog: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -315,6 +323,126 @@ fun ExportPreviewScreen(
                     Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("എല്ലാം മായ്ക്കുക (Clear All Saved Font)")
+                }
+
+                HorizontalDivider(color = StudioBorder)
+
+                // App Auto-Update Section
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = StudioSurfaceDeep,
+                    border = BorderStroke(1.dp, StudioBorder),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.SystemUpdateAlt,
+                                    contentDescription = null,
+                                    tint = ElectricCyan,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Column {
+                                    Text(
+                                        text = "3. ആപ്പ് ഓട്ടോ അപ്ഡേറ്റ് (APK Update)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                    )
+                                    Text(
+                                        text = "Current: v${state.currentAppVersion} (Build ${state.currentAppVersionCode})",
+                                        color = TextMuted,
+                                        style = MaterialTheme.typography.labelSmall,
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = state.autoUpdateEnabled,
+                                onCheckedChange = onAutoUpdateToggle,
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = ElectricCyanDark,
+                                    checkedTrackColor = ElectricCyan,
+                                ),
+                                modifier = Modifier.testTag("auto_update_switch"),
+                            )
+                        }
+
+                        OutlinedTextField(
+                            value = state.updateRepoSlug,
+                            onValueChange = onUpdateRepoChange,
+                            label = { Text("GitHub Repo (owner/repo)") },
+                            placeholder = { Text("username/lipi-studio") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("update_repo_input"),
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            OutlinedButton(
+                                onClick = onCheckUpdatesNow,
+                                enabled = !state.isCheckingUpdate,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, ElectricCyan),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("check_updates_button"),
+                            ) {
+                                if (state.isCheckingUpdate) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp,
+                                        color = ElectricCyan,
+                                    )
+                                } else {
+                                    Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text("Check Updates")
+                            }
+
+                            if (state.availableUpdate != null) {
+                                Button(
+                                    onClick = onOpenUpdateDialog,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = ElectricCyan,
+                                        contentColor = ElectricCyanDark,
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("open_update_dialog_button"),
+                                ) {
+                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Update ${state.availableUpdate.tagName}", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        if (state.updateStatusText.isNotBlank()) {
+                            Text(
+                                text = state.updateStatusText,
+                                color = if (state.availableUpdate != null) ElectricCyan else TextMuted,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.FontStudioRepository
 import com.example.data.GlyphCatalog
@@ -20,6 +21,9 @@ import com.example.ui.drawing.DrawingCanvasEngine
 import com.example.ui.drawing.GhostWatermarkRenderer
 import com.example.ui.drawing.PasteHelper
 import com.example.ui.drawing.PasteLayer
+import com.example.update.AppReleaseInfo
+import com.example.update.AppUpdateChecker
+import com.example.update.UpdateCheckResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -92,6 +96,15 @@ data class StudioUiState(
     val convertedUnicodeText: String = "മലയാളം",
     val reverseAsciiMode: Boolean = false,
     val converterToast: String? = null,
+    // App Auto-Update State
+    val currentAppVersion: String = BuildConfig.VERSION_NAME,
+    val currentAppVersionCode: Int = BuildConfig.VERSION_CODE,
+    val autoUpdateEnabled: Boolean = true,
+    val updateRepoSlug: String = BuildConfig.GITHUB_UPDATE_REPO,
+    val updateStatusText: String = "",
+    val isCheckingUpdate: Boolean = false,
+    val availableUpdate: AppReleaseInfo? = null,
+    val showUpdateDialog: Boolean = false,
 )
 
 class FontStudioViewModel(application: Application) : AndroidViewModel(application) {
@@ -110,7 +123,12 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
     private var compileDebounceJob: Job? = null
     private var compileExecJob: Job? = null
     private var ghostJob: Job? = null
+    private var updateCheckJob: Job? = null
     private var initialLoaded = false
+
+    companion object {
+        private const val UPDATE_CHECK_COOLDOWN_MS = 12L * 60L * 60L * 1000L // 12 hours (battery friendly)
+    }
 
     init {
         viewModelScope.launch {
@@ -119,6 +137,7 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
             }.collect { (glyphs, prefs) ->
                 val map = glyphs.associateBy { it.character }
                 val savedSet = glyphs.filter { it.hasInk }.map { it.character }.toSet()
+                val resolvedRepo = prefs.updateRepoSlug.ifBlank { BuildConfig.GITHUB_UPDATE_REPO }
                 _uiState.update { state ->
                     val mergedChars = buildAllChars(state.importedPackChars, map.keys)
                     val curMeta = map[state.currentChar]
@@ -133,6 +152,8 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
                         brushSize = prefs.brushSize,
                         smoothLevel = prefs.smoothLevel,
                         nibAngle = prefs.nibAngle,
+                        autoUpdateEnabled = prefs.autoUpdateEnabled,
+                        updateRepoSlug = if (!initialLoaded) resolvedRepo else state.updateRepoSlug,
                         glyphLsb = curMeta?.lsb ?: state.glyphLsb,
                         glyphRsb = curMeta?.rsb ?: state.glyphRsb,
                         smartChips = computeSmartChips(state.currentChar, savedSet, state.lastPastedChar),
@@ -141,6 +162,16 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
                 if (!initialLoaded) {
                     initialLoaded = true
                     loadCharIntoCanvas(_uiState.value.currentChar)
+                    if (prefs.autoUpdateEnabled && resolvedRepo.isNotBlank()) {
+                        val elapsed = System.currentTimeMillis() - prefs.lastUpdateCheckMs
+                        if (elapsed >= UPDATE_CHECK_COOLDOWN_MS) {
+                            runUpdateCheck(
+                                repoInput = resolvedRepo,
+                                isAutomatic = true,
+                                skippedTag = prefs.skippedUpdateTag,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -807,6 +838,111 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
                 )
             }
             refreshGhostWatermark()
+        }
+    }
+
+    fun setAutoUpdateEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(autoUpdateEnabled = enabled) }
+        viewModelScope.launch {
+            repository.updateAppUpdateSettings(autoUpdateEnabled = enabled)
+            if (enabled) {
+                val repo = _uiState.value.updateRepoSlug.trim()
+                if (repo.isNotEmpty()) {
+                    runUpdateCheck(repoInput = repo, isAutomatic = true, skippedTag = "")
+                }
+            }
+        }
+    }
+
+    fun updateRepoSlugInput(repoInput: String) {
+        _uiState.update { it.copy(updateRepoSlug = repoInput) }
+    }
+
+    fun checkForUpdatesManual() {
+        val rawRepo = _uiState.value.updateRepoSlug.trim()
+        val normalized = AppUpdateChecker.normalizeRepoSlug(rawRepo)
+        if (normalized == null) {
+            _uiState.update {
+                it.copy(updateStatusText = "GitHub Repo നൽകുക (ഉദാ: username/lipi-studio)")
+            }
+            return
+        }
+        _uiState.update { it.copy(updateRepoSlug = normalized) }
+        viewModelScope.launch {
+            repository.updateAppUpdateSettings(updateRepoSlug = normalized, skippedUpdateTag = "")
+            runUpdateCheck(repoInput = normalized, isAutomatic = false, skippedTag = "")
+        }
+    }
+
+    private fun runUpdateCheck(
+        repoInput: String,
+        isAutomatic: Boolean,
+        skippedTag: String,
+    ) {
+        updateCheckJob?.cancel()
+        updateCheckJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isCheckingUpdate = true,
+                    updateStatusText = if (isAutomatic) it.updateStatusText else "പുതിയ പതിപ്പ് പരിശോധിക്കുന്നു...",
+                )
+            }
+            val result = AppUpdateChecker.checkLatestRelease(
+                repoInput = repoInput,
+                currentVersion = BuildConfig.VERSION_NAME,
+            )
+            repository.updateAppUpdateSettings(lastUpdateCheckMs = System.currentTimeMillis())
+
+            when (result) {
+                is UpdateCheckResult.UpToDate -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            availableUpdate = null,
+                            showUpdateDialog = false,
+                            updateStatusText = "ഏറ്റവും പുതിയ പതിപ്പാണ് (v${result.currentVersion})",
+                        )
+                    }
+                }
+                is UpdateCheckResult.UpdateAvailable -> {
+                    val release = result.release
+                    val shouldShowDialog = !isAutomatic || release.tagName != skippedTag
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            availableUpdate = release,
+                            showUpdateDialog = shouldShowDialog,
+                            updateStatusText = "പുതിയ പതിപ്പ് ലഭ്യമാണ്: ${release.tagName} (${release.formattedSize.ifBlank { "APK" }})",
+                        )
+                    }
+                }
+                is UpdateCheckResult.Error -> {
+                    _uiState.update {
+                        it.copy(
+                            isCheckingUpdate = false,
+                            updateStatusText = if (isAutomatic) it.updateStatusText else result.message,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun openUpdateDialog() {
+        if (_uiState.value.availableUpdate != null) {
+            _uiState.update { it.copy(showUpdateDialog = true) }
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _uiState.update { it.copy(showUpdateDialog = false) }
+    }
+
+    fun skipAvailableUpdate() {
+        val tag = _uiState.value.availableUpdate?.tagName ?: return
+        _uiState.update { it.copy(showUpdateDialog = false) }
+        viewModelScope.launch {
+            repository.updateAppUpdateSettings(skippedUpdateTag = tag)
         }
     }
 }

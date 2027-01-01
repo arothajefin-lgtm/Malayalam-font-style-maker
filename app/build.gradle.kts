@@ -16,8 +16,13 @@ android {
     applicationId = "com.aistudio.lipistudio.kxmpqz"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = (project.findProperty("APP_VERSION_CODE")?.toString()?.toIntOrNull()) ?: 1
+    versionName = (project.findProperty("APP_VERSION_NAME")?.toString()?.takeIf { it.isNotBlank() }) ?: "1.0"
+
+    val defaultUpdateRepo = (project.findProperty("GITHUB_REPO")?.toString()
+      ?: System.getenv("GITHUB_REPOSITORY")
+      ?: "").trim().replace("\"", "")
+    buildConfigField("String", "GITHUB_UPDATE_REPO", "\"$defaultUpdateRepo\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

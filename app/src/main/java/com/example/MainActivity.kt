@@ -1,5 +1,7 @@
 package com.example
 
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -38,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,9 +53,11 @@ import com.example.ui.StudioUiState
 import com.example.ui.components.CharPickerDialog
 import com.example.ui.components.CopyGlyphDialog
 import com.example.ui.components.ResetConfirmDialog
+import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.screens.ConverterScreen
 import com.example.ui.screens.DrawStudioScreen
 import com.example.ui.screens.ExportPreviewScreen
+import com.example.update.AppUpdateChecker
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.ElectricCyanDark
 import com.example.ui.theme.MyApplicationTheme
@@ -78,6 +83,13 @@ fun LipiStudioApp(
     viewModel: FontStudioViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+
+    fun openSafeGitHubUrl(url: String) {
+        if (!AppUpdateChecker.isSafeHttpsUrl(url)) return
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        context.startActivity(intent)
+    }
 
     BackHandler(enabled = state.activeTab != StudioTab.DRAW) {
         viewModel.switchTab(StudioTab.DRAW)
@@ -175,6 +187,23 @@ fun LipiStudioApp(
         ResetConfirmDialog(
             onConfirm = viewModel::resetAllSavedFont,
             onDismiss = { viewModel.setResetConfirmVisible(false) },
+        )
+    }
+
+    val pendingUpdate = state.availableUpdate
+    if (state.showUpdateDialog && pendingUpdate != null) {
+        UpdateAvailableDialog(
+            currentVersion = state.currentAppVersion,
+            release = pendingUpdate,
+            onDownloadUpdate = { url ->
+                viewModel.dismissUpdateDialog()
+                openSafeGitHubUrl(url)
+            },
+            onOpenReleasePage = { url ->
+                openSafeGitHubUrl(url)
+            },
+            onSkipVersion = viewModel::skipAvailableUpdate,
+            onDismiss = viewModel::dismissUpdateDialog,
         )
     }
 }
@@ -332,6 +361,10 @@ private fun StudioScreenContent(
             onApplyAvgSize = viewModel::applyAverageMetrics,
             onExportToUri = viewModel::exportTtfToUri,
             onRequestResetAll = { viewModel.setResetConfirmVisible(true) },
+            onAutoUpdateToggle = viewModel::setAutoUpdateEnabled,
+            onUpdateRepoChange = viewModel::updateRepoSlugInput,
+            onCheckUpdatesNow = viewModel::checkForUpdatesManual,
+            onOpenUpdateDialog = viewModel::openUpdateDialog,
             modifier = modifier,
         )
     }

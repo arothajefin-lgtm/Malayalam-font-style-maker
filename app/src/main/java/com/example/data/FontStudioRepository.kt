@@ -107,6 +107,13 @@ class FontStudioRepository(private val context: Context) {
         nibAngle: Int? = null,
     ) = prefs.updateBrushSettings(brushSize, smoothLevel, nibAngle)
 
+    suspend fun updateAppUpdateSettings(
+        autoUpdateEnabled: Boolean? = null,
+        updateRepoSlug: String? = null,
+        lastUpdateCheckMs: Long? = null,
+        skippedUpdateTag: String? = null,
+    ) = prefs.updateAppUpdateSettings(autoUpdateEnabled, updateRepoSlug, lastUpdateCheckMs, skippedUpdateTag)
+
     suspend fun importReferenceFont(uri: Uri): Pair<ReferencePackInfo, Typeface?> = withContext(Dispatchers.IO) {
         val refFile = File(buildDir, "reference_pack.ttf")
         context.contentResolver.openInputStream(uri)?.use { input ->
