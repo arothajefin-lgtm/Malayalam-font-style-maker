@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -87,8 +88,12 @@ fun LipiStudioApp(
 
     fun openSafeGitHubUrl(url: String) {
         if (!AppUpdateChecker.isSafeHttpsUrl(url)) return
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-        context.startActivity(intent)
+        try {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            viewModel.showBrowserFallbackError()
+        }
     }
 
     BackHandler(enabled = state.activeTab != StudioTab.DRAW) {
@@ -365,6 +370,7 @@ private fun StudioScreenContent(
             onUpdateRepoChange = viewModel::updateRepoSlugInput,
             onCheckUpdatesNow = viewModel::checkForUpdatesManual,
             onOpenUpdateDialog = viewModel::openUpdateDialog,
+            onSaveApkToUri = viewModel::downloadLatestApkToUri,
             modifier = modifier,
         )
     }

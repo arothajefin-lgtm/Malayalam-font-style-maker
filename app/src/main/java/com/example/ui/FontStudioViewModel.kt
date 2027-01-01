@@ -104,6 +104,8 @@ data class StudioUiState(
     val updateStatusText: String = "",
     val isCheckingUpdate: Boolean = false,
     val availableUpdate: AppReleaseInfo? = null,
+    val latestReleaseInfo: AppReleaseInfo? = null,
+    val apkDownloadProgress: Int? = null,
     val showUpdateDialog: Boolean = false,
 )
 
@@ -168,6 +170,7 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
                             runUpdateCheck(
                                 repoInput = resolvedRepo,
                                 isAutomatic = true,
+                                showErrors = false,
                                 skippedTag = prefs.skippedUpdateTag,
                             )
                         }
@@ -842,13 +845,32 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     fun setAutoUpdateEnabled(enabled: Boolean) {
-        _uiState.update { it.copy(autoUpdateEnabled = enabled) }
+        _uiState.update {
+            it.copy(
+                autoUpdateEnabled = enabled,
+                updateStatusText = if (enabled) {
+                    "ഓട്ടോ-അപ്‌ഡേറ്റ് ഓൺ ആക്കി."
+                } else {
+                    "ഓട്ടോ-അപ്‌ഡേറ്റ് ഓഫ് ആക്കി."
+                },
+            )
+        }
         viewModelScope.launch {
             repository.updateAppUpdateSettings(autoUpdateEnabled = enabled)
             if (enabled) {
-                val repo = _uiState.value.updateRepoSlug.trim()
-                if (repo.isNotEmpty()) {
-                    runUpdateCheck(repoInput = repo, isAutomatic = true, skippedTag = "")
+                val normalized = AppUpdateChecker.normalizeRepoSlug(_uiState.value.updateRepoSlug)
+                if (normalized != null) {
+                    repository.updateAppUpdateSettings(updateRepoSlug = normalized)
+                    runUpdateCheck(
+                        repoInput = normalized,
+                        isAutomatic = true,
+                        showErrors = true,
+                        skippedTag = "",
+                    )
+                } else {
+                    _uiState.update {
+                        it.copy(updateStatusText = "ഓട്ടോ-അപ്‌ഡേറ്റ് ഓൺ ആണ് — താഴെ GitHub Repo (owner/repo) നൽകുക.")
+                    }
                 }
             }
         }
@@ -856,6 +878,13 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
 
     fun updateRepoSlugInput(repoInput: String) {
         _uiState.update { it.copy(updateRepoSlug = repoInput) }
+        val trimmed = repoInput.trim()
+        val normalized = if (trimmed.isEmpty()) "" else AppUpdateChecker.normalizeRepoSlug(trimmed)
+        if (normalized != null) {
+            viewModelScope.launch {
+                repository.updateAppUpdateSettings(updateRepoSlug = normalized)
+            }
+        }
     }
 
     fun checkForUpdatesManual() {
@@ -863,20 +892,26 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
         val normalized = AppUpdateChecker.normalizeRepoSlug(rawRepo)
         if (normalized == null) {
             _uiState.update {
-                it.copy(updateStatusText = "GitHub Repo നൽകുക (ഉദാ: username/lipi-studio)")
+                it.copy(updateStatusText = "ശരിയായ GitHub Repo നൽകുക (ഉദാ: username/lipi-studio)")
             }
             return
         }
         _uiState.update { it.copy(updateRepoSlug = normalized) }
         viewModelScope.launch {
             repository.updateAppUpdateSettings(updateRepoSlug = normalized, skippedUpdateTag = "")
-            runUpdateCheck(repoInput = normalized, isAutomatic = false, skippedTag = "")
+            runUpdateCheck(
+                repoInput = normalized,
+                isAutomatic = false,
+                showErrors = true,
+                skippedTag = "",
+            )
         }
     }
 
     private fun runUpdateCheck(
         repoInput: String,
         isAutomatic: Boolean,
+        showErrors: Boolean,
         skippedTag: String,
     ) {
         updateCheckJob?.cancel()
@@ -884,7 +919,7 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
             _uiState.update {
                 it.copy(
                     isCheckingUpdate = true,
-                    updateStatusText = if (isAutomatic) it.updateStatusText else "പുതിയ പതിപ്പ് പരിശോധിക്കുന്നു...",
+                    updateStatusText = if (!showErrors) it.updateStatusText else "പുതിയ പതിപ്പ് പരിശോധിക്കുന്നു...",
                 )
             }
             val result = AppUpdateChecker.checkLatestRelease(
@@ -899,8 +934,9 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
                         it.copy(
                             isCheckingUpdate = false,
                             availableUpdate = null,
+                            latestReleaseInfo = result.latestRelease,
                             showUpdateDialog = false,
-                            updateStatusText = "ഏറ്റവും പുതിയ പതിപ്പാണ് (v${result.currentVersion})",
+                            updateStatusText = "ഏറ്റവും പുതിയ പതിപ്പാണ് (v${result.currentVersion} / Latest: ${result.latestTag})",
                         )
                     }
                 }
@@ -911,6 +947,7 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
                         it.copy(
                             isCheckingUpdate = false,
                             availableUpdate = release,
+                            latestReleaseInfo = release,
                             showUpdateDialog = shouldShowDialog,
                             updateStatusText = "പുതിയ പതിപ്പ് ലഭ്യമാണ്: ${release.tagName} (${release.formattedSize.ifBlank { "APK" }})",
                         )
@@ -920,11 +957,48 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
                     _uiState.update {
                         it.copy(
                             isCheckingUpdate = false,
-                            updateStatusText = if (isAutomatic) it.updateStatusText else result.message,
+                            updateStatusText = if (showErrors) result.message else it.updateStatusText,
                         )
                     }
                 }
             }
+        }
+    }
+
+    fun downloadLatestApkToUri(targetUri: Uri) {
+        val release = _uiState.value.availableUpdate ?: _uiState.value.latestReleaseInfo ?: return
+        val apkUrl = release.apkDownloadUrl ?: return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    apkDownloadProgress = 0,
+                    updateStatusText = "${release.tagName} APK ഡൗൺലോഡ് ചെയ്യുന്നു...",
+                )
+            }
+            val ok = AppUpdateChecker.downloadApkToUri(
+                apkUrl = apkUrl,
+                contentResolver = getApplication<Application>().contentResolver,
+                targetUri = targetUri,
+                onProgress = { pct ->
+                    _uiState.update { it.copy(apkDownloadProgress = pct) }
+                },
+            )
+            _uiState.update {
+                it.copy(
+                    apkDownloadProgress = null,
+                    updateStatusText = if (ok) {
+                        "${release.tagName} APK സേവ് ചെയ്തു! Files ആപ്പിൽ തുറന്ന് ഇൻസ്റ്റാൾ ചെയ്യാം."
+                    } else {
+                        "APK ഡൗൺലോഡ് പരാജയപ്പെട്ടു. Browser വഴി ശ്രമിക്കുക."
+                    },
+                )
+            }
+        }
+    }
+
+    fun showBrowserFallbackError() {
+        _uiState.update {
+            it.copy(updateStatusText = "ലിങ്ക് തുറക്കാൻ Browser ആപ്പ് കണ്ടെത്താനായില്ല. 'Save .apk' ഉപയോഗിക്കുക.")
         }
     }
 

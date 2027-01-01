@@ -18,6 +18,7 @@ class AppUpdateCheckerTest {
     @Test
     fun normalizeRepoSlug_acceptsSlugAndGithubUrls() {
         assertEquals("arotha/lipi-studio", AppUpdateChecker.normalizeRepoSlug("arotha/lipi-studio"))
+        assertEquals("arotha/lipi-studio", AppUpdateChecker.normalizeRepoSlug(" arotha / lipi-studio "))
         assertEquals("arotha/lipi-studio", AppUpdateChecker.normalizeRepoSlug("https://github.com/arotha/lipi-studio"))
         assertEquals("arotha/lipi-studio", AppUpdateChecker.normalizeRepoSlug("https://github.com/arotha/lipi-studio.git"))
         assertEquals("arotha/lipi-studio", AppUpdateChecker.normalizeRepoSlug("https://github.com/arotha/lipi-studio/releases"))
@@ -29,6 +30,7 @@ class AppUpdateCheckerTest {
     fun versionComparison_handlesSemverAndPrefix() {
         assertTrue(AppUpdateChecker.isNewerVersion("v1.0.1", "1.0"))
         assertTrue(AppUpdateChecker.isNewerVersion("v1.2.0", "1.0.9"))
+        assertTrue(AppUpdateChecker.isNewerVersion("release-2.0", "1.9.9"))
         assertTrue(AppUpdateChecker.isNewerVersion("2.0", "1.9.9"))
         assertFalse(AppUpdateChecker.isNewerVersion("v1.0.0", "1.0"))
         assertFalse(AppUpdateChecker.isNewerVersion("v0.9.5", "1.0"))
@@ -76,5 +78,30 @@ class AppUpdateCheckerTest {
 
         val upToDateRes = AppUpdateChecker.parseLatestReleaseJson(sampleJson, "1.2.0")
         assertTrue(upToDateRes is UpdateCheckResult.UpToDate)
+        assertEquals("v1.2.0", (upToDateRes as UpdateCheckResult.UpToDate).latestRelease?.tagName)
+    }
+
+    @Test
+    fun parseReleaseListJson_handlesPrereleases() {
+        val listJson = """
+            [
+              {
+                "tag_name": "v1.0.5",
+                "name": "Pre-release",
+                "prerelease": true,
+                "draft": false,
+                "html_url": "https://github.com/arotha/lipi-studio/releases/tag/v1.0.5",
+                "assets": [
+                  {
+                    "name": "app-release.apk",
+                    "size": 1048576,
+                    "browser_download_url": "https://github.com/arotha/lipi-studio/releases/download/v1.0.5/app-release.apk"
+                  }
+                ]
+              }
+            ]
+        """.trimIndent()
+        val res = AppUpdateChecker.parseReleaseListJson(listJson, "arotha/lipi-studio", "1.0")
+        assertTrue(res is UpdateCheckResult.UpdateAvailable)
     }
 }

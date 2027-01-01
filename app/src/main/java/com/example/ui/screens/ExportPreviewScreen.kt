@@ -14,12 +14,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -35,6 +38,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -51,10 +55,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -85,14 +91,22 @@ fun ExportPreviewScreen(
     onUpdateRepoChange: (String) -> Unit,
     onCheckUpdatesNow: () -> Unit,
     onOpenUpdateDialog: () -> Unit,
+    onSaveApkToUri: (Uri) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
 
     val createTtfLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("font/ttf"),
     ) { uri ->
         if (uri != null) onExportToUri(uri)
+    }
+
+    val saveApkLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/vnd.android.package-archive"),
+    ) { uri ->
+        if (uri != null) onSaveApkToUri(uri)
     }
 
     val previewFontFamily = remember(state.previewTypeface) {
@@ -103,20 +117,59 @@ fun ExportPreviewScreen(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
     ) {
-        Surface(
+        Column(
             modifier = Modifier
                 .widthIn(max = 600.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .imePadding()
                 .padding(horizontal = 12.dp, vertical = 8.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = StudioSurface,
-            border = BorderStroke(1.dp, StudioBorder),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+            if (state.availableUpdate != null) {
+                Surface(
+                    onClick = onOpenUpdateDialog,
+                    shape = RoundedCornerShape(14.dp),
+                    color = ElectricCyan.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, ElectricCyan),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SystemUpdateAlt,
+                            contentDescription = null,
+                            tint = ElectricCyan,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "പുതിയ പതിപ്പ് ലഭ്യമാണ് (${state.availableUpdate.tagName})",
+                                color = ElectricCyan,
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                text = "അപ്ഡേറ്റ് ചെയ്യാൻ ടാപ്പ് ചെയ്യുക",
+                                color = TextMuted,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = StudioSurface,
+                border = BorderStroke(1.dp, StudioBorder),
             ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                 Text(
                     text = "1. ഫോണ്ട് പ്രിവ്യൂ (മലയാളം + English ടൈപ്പ് ചെയ്യാം)",
                     style = MaterialTheme.typography.titleSmall,
@@ -307,27 +360,7 @@ fun ExportPreviewScreen(
 
                 HorizontalDivider(color = StudioBorder)
 
-                OutlinedButton(
-                    onClick = onRequestResetAll,
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = CrimsonBg,
-                        contentColor = CrimsonSoft,
-                    ),
-                    border = BorderStroke(1.dp, CrimsonDanger),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("reset_all_button"),
-                ) {
-                    Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("എല്ലാം മായ്ക്കുക (Clear All Saved Font)")
-                }
-
-                HorizontalDivider(color = StudioBorder)
-
-                // App Auto-Update Section
+                // App Auto-Update Section (placed prominently above Clear All)
                 Surface(
                     shape = RoundedCornerShape(14.dp),
                     color = StudioSurfaceDeep,
@@ -382,19 +415,30 @@ fun ExportPreviewScreen(
                             label = { Text("GitHub Repo (owner/repo)") },
                             placeholder = { Text("username/lipi-studio") },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    focusManager.clearFocus()
+                                    onCheckUpdatesNow()
+                                },
+                            ),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("update_repo_input"),
                         )
 
+                        val releaseForDownload = state.availableUpdate ?: state.latestReleaseInfo
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             OutlinedButton(
-                                onClick = onCheckUpdatesNow,
-                                enabled = !state.isCheckingUpdate,
+                                onClick = {
+                                    focusManager.clearFocus()
+                                    onCheckUpdatesNow()
+                                },
+                                enabled = !state.isCheckingUpdate && state.apkDownloadProgress == null,
                                 shape = RoundedCornerShape(12.dp),
                                 border = BorderStroke(1.dp, ElectricCyan),
                                 modifier = Modifier
@@ -432,7 +476,32 @@ fun ExportPreviewScreen(
                                     Spacer(Modifier.width(6.dp))
                                     Text("Update ${state.availableUpdate.tagName}", fontWeight = FontWeight.Bold)
                                 }
+                            } else if (releaseForDownload?.apkDownloadUrl != null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        saveApkLauncher.launch("LipiStudio-${releaseForDownload.tagName}.apk")
+                                    },
+                                    enabled = state.apkDownloadProgress == null,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, StudioBorder),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("save_latest_apk_button"),
+                                ) {
+                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Save ${releaseForDownload.tagName}")
+                                }
                             }
+                        }
+
+                        if (state.apkDownloadProgress != null) {
+                            LinearProgressIndicator(
+                                progress = { state.apkDownloadProgress / 100f },
+                                color = ElectricCyan,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
 
                         if (state.updateStatusText.isNotBlank()) {
@@ -444,9 +513,30 @@ fun ExportPreviewScreen(
                         }
                     }
                 }
+
+                HorizontalDivider(color = StudioBorder)
+
+                OutlinedButton(
+                    onClick = onRequestResetAll,
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = CrimsonBg,
+                        contentColor = CrimsonSoft,
+                    ),
+                    border = BorderStroke(1.dp, CrimsonDanger),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("reset_all_button"),
+                ) {
+                    Icon(Icons.Default.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("എല്ലാം മായ്ക്കുക (Clear All Saved Font)")
+                }
             }
         }
     }
+}
 }
 
 @Composable
