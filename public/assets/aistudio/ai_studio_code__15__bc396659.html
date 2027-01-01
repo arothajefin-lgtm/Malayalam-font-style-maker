@@ -1,0 +1,1453 @@
+<!DOCTYPE html>
+<html lang="ml">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Malayalam & English Font Studio</title>
+  <script src="https://cdn.jsdelivr.net/npm/opentype.js@1.3.4/dist/opentype.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b1120; --surface: #162033; --surface2: #0f172a;
+      --border: #293548; --accent: #38bdf8; --green: #22c55e;
+      --danger: #ef4444; --warn: #f59e0b; --text: #f8fafc; --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0; padding: 10px; font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg); color: var(--text); display: flex; justify-content: center;
+    }
+    .app { width: 100%; max-width: 500px; display: flex; flex-direction: column; gap: 10px; }
+    .tabs {
+      display: grid; grid-template-columns: 1fr 1fr; background: var(--surface);
+      padding: 4px; border-radius: 12px; border: 1px solid var(--border); gap: 4px;
+    }
+    .tab-btn {
+      padding: 10px 8px; border: none; border-radius: 9px; background: transparent;
+      color: var(--muted); font-weight: 600; font-size: 0.92rem; cursor: pointer;
+    }
+    .tab-btn.active { background: var(--accent); color: #082f49; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px;
+      padding: 12px; display: flex; flex-direction: column; gap: 9px;
+    }
+    .ttf-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: var(--surface2); border: 1px solid var(--border); border-radius: 10px; padding: 6px 10px;
+    }
+    .ttf-upload {
+      padding: 6px 10px; border-radius: 8px; background: #0c4a6e; border: 1px solid var(--accent);
+      color: #e0f2fe; font-size: 0.8rem; font-weight: 600; cursor: pointer; white-space: nowrap;
+    }
+    .ttf-info { font-size: 0.76rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .char-nav { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .nav-group { display: flex; align-items: center; gap: 6px; }
+    .icon-btn {
+      height: 40px; min-width: 40px; padding: 0 10px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--surface2); color: var(--text);
+      font-size: 1rem; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    }
+    .char-pill {
+      height: 40px; padding: 0 14px; border-radius: 10px; border: 1px solid var(--accent);
+      background: #0c4a6e; color: #fff; font-size: 1.2rem; font-weight: 700; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    .char-pill small { font-size: 0.7rem; color: #bae6fd; }
+    .chips-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 26px; }
+    .chip {
+      padding: 4px 10px; border-radius: 999px; border: 1px solid #0284c7;
+      background: #082f49; color: #e0f2fe; font-size: 0.84rem; cursor: pointer;
+    }
+    .chip.recent { border-color: #a855f7; background: #3b0764; color: #f3e8ff; }
+    .chip:disabled { opacity: 0.38; border-color: var(--border); background: var(--surface2); cursor: not-allowed; }
+
+    .canvas-wrap {
+      position: relative; width: min(88vw, 360px); height: min(88vw, 360px); margin: 0 auto;
+      background: #ffffff; border-radius: 14px; overflow: hidden; border: 2px solid var(--border); touch-action: none;
+    }
+    .guide-layer { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+    .layout-box {
+      position: absolute; left: 6%; right: 6%; top: 12%; bottom: 5%;
+      border: 1.5px dashed rgba(100, 116, 139, 0.4); border-radius: 6px;
+    }
+    .g-line { position: absolute; left: 0; right: 0; }
+    .g-lbl {
+      position: absolute; right: 4px; top: -13px; font-size: 9px; font-weight: 600;
+      opacity: 0.75; background: rgba(255,255,255,0.85); padding: 0 3px; border-radius: 3px;
+    }
+    .asc-line { top: 16%; border-top: 1px dashed rgba(59, 130, 246, 0.45); color: #2563eb; }
+    .cap-line { top: 38%; border-top: 1.5px dashed rgba(16, 185, 129, 0.6); color: #059669; }
+    .mid-h    { top: 58%; border-top: 1px dotted rgba(148, 163, 184, 0.45); }
+    .baseline { top: 78%; border-top: 1.5px dashed rgba(239, 68, 68, 0.75); color: #dc2626; }
+    .desc-line{ top: 93%; border-top: 1px dashed rgba(245, 158, 11, 0.55); color: #d97706; }
+    .mid-v    { position: absolute; top: 12%; bottom: 5%; left: 50%; border-left: 1px dotted rgba(148, 163, 184, 0.35); }
+
+    canvas#ghostCanvas { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; display: block; pointer-events: none; }
+    canvas#drawCanvas { position: relative; z-index: 2; width: 100%; height: 100%; display: block; cursor: crosshair; touch-action: none; }
+    canvas#overlayCanvas { position: absolute; inset: 0; z-index: 3; width: 100%; height: 100%; display: block; pointer-events: none; touch-action: none; }
+
+    .tool-strip { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .tool-group { display: flex; gap: 5px; flex: 1; }
+    .t-btn {
+      flex: 1; height: 40px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--surface2); color: var(--text); font-size: 1.05rem; cursor: pointer;
+    }
+    .t-btn.active { border-color: var(--accent); background: #0c4a6e; }
+
+    .settings-box {
+      display: none; background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 12px; padding: 10px 12px; flex-direction: column; gap: 8px;
+    }
+    .settings-box.open { display: flex; }
+    .s-row { display: flex; align-items: center; gap: 6px; font-size: 0.8rem; }
+    .s-row label { width: 112px; color: var(--muted); }
+    .s-row input[type="range"] { flex: 1; accent-color: var(--accent); min-width: 60px; }
+    .s-row span { width: 42px; text-align: right; font-weight: 600; }
+    .mini-step {
+      width: 30px; height: 30px; border-radius: 7px; border: 1px solid var(--border);
+      background: var(--surface); color: var(--text); font-size: 0.85rem; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+
+    .action-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .act-btn {
+      height: 36px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface2);
+      color: var(--text); font-size: 0.78rem; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 4px;
+    }
+    .paste-bar {
+      display: none; background: #451a03; border: 1px solid var(--warn);
+      border-radius: 12px; padding: 8px; gap: 6px; flex-direction: column; align-items: center;
+    }
+    .paste-bar.active { display: flex; }
+    .paste-row { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center; align-items: center; }
+
+    .save-row { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; }
+    .btn-save {
+      height: 44px; border-radius: 11px; border: 1px solid var(--green); background: #052e16;
+      color: #86efac; font-weight: 700; font-size: 0.92rem; cursor: pointer;
+    }
+    .btn-next {
+      height: 44px; border-radius: 11px; border: none; background: var(--green);
+      color: #052e16; font-weight: 800; font-size: 0.95rem; cursor: pointer;
+    }
+    .preview-box {
+      width: 100%; min-height: 130px; padding: 14px; border-radius: 12px;
+      background: #ffffff; color: #000000; font-size: 2.2rem; border: none; outline: none; resize: vertical;
+    }
+    .input-text {
+      width: 100%; height: 42px; padding: 0 12px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--surface2); color: var(--text); font-size: 0.95rem;
+    }
+    .btn-dl {
+      height: 48px; border-radius: 12px; border: none; background: var(--accent);
+      color: #082f49; font-weight: 800; font-size: 1rem; cursor: pointer;
+    }
+    .btn-danger {
+      height: 40px; border-radius: 10px; border: 1px solid var(--danger); background: #450a0a;
+      color: #fecaca; font-weight: 700; font-size: 0.86rem; cursor: pointer;
+    }
+    .modal-bg {
+      display: none; position: fixed; inset: 0; background: rgba(2, 6, 23, 0.82);
+      z-index: 50; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 470px; max-height: 86vh; background: var(--surface);
+      border: 1px solid var(--border); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .jump-bar { display: flex; gap: 5px; flex-wrap: wrap; }
+    .jump-btn {
+      padding: 4px 9px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--surface2); color: #bae6fd; font-size: 0.76rem; cursor: pointer;
+    }
+    .modal-body { overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+    .cat-title { font-size: 0.8rem; color: var(--muted); margin-bottom: 5px; font-weight: 600; }
+    .grid-chars { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 6px; }
+    .c-btn {
+      height: 44px; border-radius: 9px; border: 1px solid var(--border); background: var(--surface2);
+      color: var(--text); font-size: 1.15rem; cursor: pointer; position: relative;
+    }
+    .c-btn.active { border-color: var(--accent); background: #0c4a6e; }
+    .c-btn.saved::after {
+      content: ""; position: absolute; top: 4px; right: 4px;
+      width: 7px; height: 7px; border-radius: 50%; background: var(--green);
+    }
+    .toast { text-align: center; font-size: 0.8rem; color: #86efac; min-height: 18px; }
+    .small { font-size: 0.8rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+
+<div class="app">
+  <div class="tabs">
+    <button id="tabDrawBtn" class="tab-btn active" onclick="switchTab('draw')">✏️ വരയ്ക്കുക (Draw)</button>
+    <button id="tabExportBtn" class="tab-btn" onclick="switchTab('export')">📦 ഡൗൺലോഡ് (<span id="savedBadge">0</span>)</button>
+  </div>
+
+  <!-- VIEW 1: DRAW STUDIO -->
+  <div id="viewDraw" class="card">
+    <div class="ttf-bar">
+      <label class="ttf-upload">
+        📂 TTF Pack ലോഡ്
+        <input type="file" accept=".ttf,.otf" style="display:none;" onchange="loadReferenceTTF(event)" />
+      </label>
+      <span id="ttfStatus" class="ttf-info">മലയാളം + English (അല്ലെങ്കിൽ .ttf നൽകുക)</span>
+    </div>
+
+    <div class="char-nav">
+      <div class="nav-group">
+        <button class="icon-btn" onclick="stepChar(-1)">⬅️</button>
+        <button class="char-pill" onclick="openCharModal()">
+          <span id="activeCharLabel">അ</span>
+          <small>▼ മാറ്റുക</small>
+        </button>
+        <button class="icon-btn" onclick="stepChar(1)">➡️</button>
+      </div>
+      <div class="nav-group">
+        <button class="icon-btn" onclick="openCopyModal()">📋 പകർത്തുക</button>
+        <button class="icon-btn" onclick="toggleGhostBtn()" id="ghostToggleBtn">👁️</button>
+      </div>
+    </div>
+
+    <div id="smartChips" class="chips-row"></div>
+
+    <div class="canvas-wrap" id="canvasWrap">
+      <div class="guide-layer">
+        <div class="layout-box"></div>
+        <div class="mid-v"></div>
+        <div class="g-line asc-line"><span class="g-lbl">മുകൾ വര</span></div>
+        <div class="g-line cap-line"><span class="g-lbl">അക്ഷര ഉയരം</span></div>
+        <div class="g-line mid-h"></div>
+        <div class="g-line baseline"><span class="g-lbl">അടിവര</span></div>
+        <div class="g-line desc-line"><span class="g-lbl">വാലറ്റം</span></div>
+      </div>
+      <canvas id="ghostCanvas" width="600" height="600"></canvas>
+      <canvas id="drawCanvas" width="600" height="600"></canvas>
+      <canvas id="overlayCanvas" width="600" height="600"></canvas>
+    </div>
+
+    <div id="pasteBar" class="paste-bar">
+      <div class="paste-row">
+        <button class="act-btn" style="padding:0 9px;" onclick="nudgePaste(-10,0)">⬅️</button>
+        <button class="act-btn" style="padding:0 9px;" onclick="nudgePaste(0,-10)">⬆️</button>
+        <button class="act-btn" style="padding:0 9px;" onclick="nudgePaste(0,10)">⬇️</button>
+        <button class="act-btn" style="padding:0 9px;" onclick="nudgePaste(10,0)">➡️</button>
+        <button class="act-btn" style="padding:0 9px;" onclick="scalePaste(0.92)">➖</button>
+        <button class="act-btn" style="padding:0 9px;" onclick="scalePaste(1.08)">➕</button>
+        <button class="act-btn" style="padding:0 9px;" onclick="flipPasteH()" title="തിരിക്കുക">↔️ Flip</button>
+      </div>
+      <div class="paste-row">
+        <label class="small" style="color:#fde68a; display:flex; align-items:center; gap:4px; cursor:pointer;">
+          <input type="checkbox" id="keepThickChk" checked onchange="refreshPasteBitmap()" /> കനം നിലനിർത്തുക
+        </label>
+        <button class="act-btn" style="padding:0 8px;" onclick="adjustPasteThick(-1.2)">കനം -</button>
+        <button class="act-btn" style="padding:0 8px;" onclick="adjustPasteThick(1.2)">കനം +</button>
+        <button class="act-btn" style="padding:0 12px; background:#16a34a; border:none; font-weight:700;" onclick="commitPaste()">✅ Merge</button>
+        <button class="act-btn" style="padding:0 9px; background:#dc2626; border:none;" onclick="cancelPaste()">❌</button>
+      </div>
+    </div>
+
+    <div class="tool-strip">
+      <div class="tool-group">
+        <button class="t-btn active" data-tool="calligraphy" onclick="setTool('calligraphy', this)">✒️</button>
+        <button class="t-btn" data-tool="fountain" onclick="setTool('fountain', this)">🖋️</button>
+        <button class="t-btn" data-tool="brush" onclick="setTool('brush', this)">🖌️</button>
+        <button class="t-btn" data-tool="mono" onclick="setTool('mono', this)">✏️</button>
+        <button class="t-btn" data-tool="eraser" onclick="setTool('eraser', this)">🧽</button>
+      </div>
+      <button class="icon-btn" onclick="toggleSettings()">⚙️ <small id="sizeLabel">24</small></button>
+    </div>
+
+    <div id="settingsPanel" class="settings-box">
+      <div class="s-row">
+        <label>കനം (Size)</label>
+        <input type="range" id="brushSize" min="6" max="54" value="24" oninput="updateSliderText()" />
+        <span id="brushVal">24</span>
+      </div>
+      <div class="s-row">
+        <label>സ്മൂത്ത്‌നസ് (Flow)</label>
+        <input type="range" id="smoothLevel" min="0" max="92" value="64" oninput="updateSliderText()" />
+        <span id="smoothVal">64%</span>
+      </div>
+      <div class="s-row" id="nibAngleRow">
+        <label>നിബ് ചരിവ് (Angle)</label>
+        <input type="range" id="nibAngle" min="0" max="90" value="40" oninput="updateSliderText()" />
+        <span id="angleVal">40°</span>
+      </div>
+      <div class="s-row" style="border-top:1px solid var(--border); padding-top:6px;">
+        <label>ഇടത് നീക്കം (LSB)</label>
+        <input type="range" id="glyphLsb" min="-150" max="100" value="0" oninput="saveGlyphMetaFromSliders()" />
+        <span id="glyphLsbVal">0</span>
+      </div>
+      <div class="s-row">
+        <label>വലത് അകലം (RSB)</label>
+        <input type="range" id="glyphRsb" min="-100" max="120" value="0" oninput="saveGlyphMetaFromSliders()" />
+        <span id="glyphRsbVal">0</span>
+      </div>
+    </div>
+
+    <div class="action-row">
+      <button class="act-btn" onclick="undoStroke()">↩️ Undo</button>
+      <button class="act-btn" onclick="moveWholeDrawing()">✥ Move</button>
+      <button class="act-btn" onclick="clearCanvas()">🗑️ Clear</button>
+      <label class="act-btn" style="margin:0;">
+        📷 Image
+        <input type="file" accept="image/*" style="display:none;" onchange="loadImageToCanvas(event)" />
+      </label>
+    </div>
+
+    <div class="save-row">
+      <button class="btn-save" onclick="saveCurrentGlyph(false)">💾 Save</button>
+      <button class="btn-next" onclick="saveCurrentGlyph(true)">Save & Next ➡️</button>
+    </div>
+    <div id="drawToast" class="toast"></div>
+  </div>
+
+  <!-- VIEW 2: PREVIEW & DOWNLOAD -->
+  <div id="viewExport" class="card" style="display:none;">
+    <strong>1. ഫോണ്ട് പ്രിവ്യൂ (മലയാളം + English ടൈപ്പ് ചെയ്യാം)</strong>
+    <textarea id="previewText" class="preview-box" placeholder="ടൈപ്പ് ചെയ്യുക...">അ ആ ഇ ഉ കാ കി കു കെ കേ പൊ പോ എക്സ്പോ കാക്ക ABC</textarea>
+    <div id="statusMsg" class="small">ഫോണ്ട് ലോഡ് ചെയ്യുന്നു...</div>
+
+    <div class="settings-box open" style="margin-top:4px;">
+      <div class="s-row">
+        <label>വലിപ്പം (Font Size)</label>
+        <button class="mini-step" onclick="stepSlider('globalScale', -5, 50, 160)">➖</button>
+        <input type="range" id="globalScale" min="50" max="160" value="100" oninput="onBuildSettingChange()" />
+        <button class="mini-step" onclick="stepSlider('globalScale', 5, 50, 160)">➕</button>
+        <span id="scaleVal">100%</span>
+      </div>
+      <div class="s-row">
+        <label>അകലം (Spacing)</label>
+        <button class="mini-step" onclick="stepSlider('globalSpacing', -4, -30, 60)">➖</button>
+        <input type="range" id="globalSpacing" min="-30" max="60" value="14" oninput="onBuildSettingChange()" />
+        <button class="mini-step" onclick="stepSlider('globalSpacing', 4, -30, 60)">➕</button>
+        <span id="spacingVal">14</span>
+      </div>
+      <div class="s-row">
+        <label>ചിഹ്നങ്ങളുടെ അടുപ്പം</label>
+        <button class="mini-step" onclick="stepSlider('signTight', -5, 0, 65)">➖</button>
+        <input type="range" id="signTight" min="0" max="65" value="26" oninput="onBuildSettingChange()" />
+        <button class="mini-step" onclick="stepSlider('signTight', 5, 0, 65)">➕</button>
+        <span id="signTightVal">26</span>
+      </div>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <span class="small">ചിഹ്നങ്ങൾ കൂടുതൽ ചേർത്തുവരാൻ <b>അടുപ്പം</b> കൂട്ടുക.</span>
+        <button class="act-btn" style="height:28px; padding:0 8px; font-size:0.75rem;" onclick="applyAvgSize()">📏 Avg Size</button>
+      </div>
+    </div>
+
+    <strong>2. ഫോണ്ട് പേര് & ഡൗൺലോഡ്</strong>
+    <input id="fontName" class="input-text" type="text" value="MyMalayalamFont" placeholder="Font Name" />
+    <button class="btn-dl" onclick="downloadFont()">⬇️ Download .ttf File</button>
+    <hr style="border-color: var(--border); margin: 4px 0;" />
+    <button class="btn-danger" onclick="resetAllFont()">🗑️ എല്ലാം മായ്ക്കുക (Clear All Saved Font)</button>
+  </div>
+</div>
+
+<!-- MODAL: CHARACTER PICKER -->
+<div id="charModal" class="modal-bg" onclick="if(event.target===this) closeCharModal()">
+  <div class="modal">
+    <div class="char-nav">
+      <strong>അക്ഷരം തിരഞ്ഞെടുക്കുക</strong>
+      <button class="icon-btn" onclick="closeCharModal()">✖️</button>
+    </div>
+    <div id="jumpBar" class="jump-bar"></div>
+    <div style="display:flex; gap:6px;">
+      <input id="customCharInput" class="input-text" type="text" maxlength="12" placeholder="പുതിയ അക്ഷരം / കൂട്ടക്ഷരം (ഉദാ: ന്ദ, ñ)" />
+      <button class="icon-btn" style="background:var(--accent); color:#082f49; font-weight:700;" onclick="addCustomChar()">+ ചേർക്കുക</button>
+    </div>
+    <div id="charModalBody" class="modal-body"></div>
+    <button class="btn-danger" onclick="resetAllFont()">🗑️ പഴയ ഫോണ്ട് മുഴുവൻ മായ്ക്കുക (Clear All)</button>
+  </div>
+</div>
+
+<!-- MODAL: COPY FROM SAVED -->
+<div id="copyModal" class="modal-bg" onclick="if(event.target===this) closeCopyModal()">
+  <div class="modal">
+    <div class="char-nav">
+      <strong>വരച്ച അക്ഷരങ്ങളിൽ നിന്ന് പകർത്തുക</strong>
+      <button class="icon-btn" onclick="closeCopyModal()">✖️</button>
+    </div>
+    <div id="copyModalBody" class="modal-body"></div>
+  </div>
+</div>
+
+<script>
+  const groups = [
+    { id: 'ml_v', tag: 'മലയാളം', title: 'സ്വരാക്ഷരങ്ങൾ (Malayalam Vowels)', chars: ['അ','ആ','ഇ','ഈ','ഉ','ഊ','ഋ','എ','ഏ','ഐ','ഒ','ഓ','ഔ'] },
+    { id: 'ml_c', tag: null, title: 'വ്യഞ്ജനങ്ങൾ (Consonants)', chars: ['ക','ഖ','ഗ','ഘ','ങ','ച','ഛ','ജ','ഝ','ഞ','ട','ഠ','ഡ','ഢ','ണ','ത','ഥ','ദ','ധ','ന','പ','ഫ','ബ','ഭ','മ','യ','ര','ല','വ','ശ','ഷ','സ','ഹ','ള','ഴ','റ'] },
+    { id: 'ml_p', tag: null, title: '🧩 കൂട്ടക്ഷര ചിഹ്നങ്ങൾ (ഒരിക്കൽ വരയ്ക്കാം)', chars: ['്ര','്യ','്വ','്ല'] },
+    {
+      id: 'ml_j', tag: 'കൂട്ടക്ഷരം', title: 'കൂട്ടക്ഷരങ്ങൾ (Conjuncts)',
+      chars: [
+        'ക്ക','ക്യ','ക്ര','ക്ല','ക്വ','ക്ഷ','ക്സ','ഗ്ഗ','ഗ്യ','ഗ്ര','ഗ്ല','ങ്ങ','ങ്ക',
+        'ച്ച','ച്ഛ','ഞ്ച','ജ്ജ','ജ്ഞ','ഞ്ജ','ഞ്ഞ',
+        'ട്ട','ണ്ട','ണ്ഡ','ണ്ണ','ണ്മ',
+        'ത്ത','ത്ഥ','ത്യ','ത്ര','ത്വ','ത്ഭ','ത്സ',
+        'ദ്ദ','ദ്ധ','ദ്യ','ദ്ര','ദ്വ','ധ്യ','ധ്ര',
+        'ന്ന','ന്ത','ന്ദ','ന്ധ','ന്മ','ന്യ',
+        'പ്പ','പ്ര','പ്ല','ബ്ബ','ബ്ദ','ബ്ര','ഭ്യ',
+        'മ്മ','മ്പ','മ്ബ','മ്ര','യ്യ','ര്യ',
+        'ല്ല','ല്യ','വ്വ','വ്യ',
+        'ശ്ശ','ശ്ച','ശ്യ','ശ്ര','ശ്ല','ശ്വ',
+        'ഷ്ട','ഷ്യ','സ്സ','സ്ക','സ്റ്റ','സ്ത','സ്ഥ','സ്ന','സ്പ','സ്മ','സ്യ','സ്ര','സ്വ',
+        'ള്ള','റ്റ','ന്റ','ഹ്മ','ഹ്യ','ഹ്ര'
+      ]
+    },
+    { id: 'ml_ch', tag: null, title: 'ചില്ലുകൾ (Chillus)', chars: ['ൺ','ൻ','ർ','ൽ','ൾ','ൿ'] },
+    { id: 'ml_s', tag: 'ചിഹ്നങ്ങൾ', title: 'സ്വരചിഹ്നങ്ങൾ (Malayalam Signs)', chars: ['ാ','ി','ീ','ു','ൂ','ൃ','െ','േ','ൈ','ൊ','ോ','ൗ','ം','ഃ','്'] },
+    { id: 'en_u', tag: 'A–Z', title: 'English Uppercase (A–Z)', chars: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('') },
+    { id: 'en_l', tag: 'a–z', title: 'English Lowercase (a–z)', chars: 'abcdefghijklmnopqrstuvwxyz'.split('') },
+    { id: 'num', tag: '123', title: 'നമ്പറുകൾ (Numbers 0–9)', chars: '0123456789'.split('') },
+    { id: 'sym', tag: '!@#', title: 'Punctuation & Symbols', chars: ['.',',','!','?',':',';','-','+','=','(',')','"',"'",'/','@','&','%'] }
+  ];
+
+  const smartReuseMap = {
+    'ആ': ['അ','ാ'], 'ഈ': ['ഇ','ൗ','ഊ','ഔ'], 'ഊ': ['ഉ','ൗ','ഈ','ഔ'],
+    'ഏ': ['എ'], 'ഐ': ['െ','എ'], 'ഓ': ['ഒ','ാ','ആ'],
+    'ഔ': ['ഒ','ൗ','ഈ','ഊ'], 'ൗ': ['ഈ','ഊ','ഔ'],
+    'ൊ': ['െ','ാ'], 'ോ': ['േ','ാ','ൊ'], 'േ': ['െ'], 'ൈ': ['െ'],
+    'െ': ['േ','ൈ','ൊ'], 'ാ': ['ആ','ഓ'], 'ീ': ['ി','ൂ'], 'ി': ['ീ'],
+    'ൂ': ['ു','ീ'], 'ു': ['ൂ'], 'ഫ': ['പ'], 'ഷ': ['പ','വ'], 'പ': ['ഫ','ഷ'],
+    'ഖ': ['വ'], 'വ': ['ഖ'], 'റ': ['ര'], 'ര': ['റ'], 'ഴ': ['ള'], 'ള': ['ഴ'],
+    'ഥ': ['ധ'], 'ധ': ['ഥ'], 'ഭ': ['സ'], 'സ': ['ഭ'],
+    'ൺ': ['ണ'], 'ൻ': ['ന'], 'ർ': ['ര'], 'ൽ': ['ല'], 'ൾ': ['ള'], 'ൿ': ['ക'],
+    '്ര': ['ര'], '്യ': ['യ'], '്വ': ['വ'], '്ല': ['ല'],
+    'B': ['P','R','D'], 'P': ['R','B'], 'R': ['P','B'],
+    'E': ['F','L'], 'F': ['E'], 'G': ['C','O'], 'Q': ['O'], 'O': ['Q','C','0'],
+    'M': ['N','W'], 'W': ['M','V'], 'V': ['W'], 'K': ['X'],
+    'b': ['d','p','q','h','l'], 'd': ['b','a','o','g'], 'p': ['q','b'], 'q': ['p','d','g'],
+    'h': ['n','m','b'], 'n': ['m','h','r','u'], 'm': ['n'], 'u': ['n'],
+    'i': ['j','l'], 'w': ['v'], 'v': ['w','y'], 'c': ['o','e'], 'o': ['c','O','0']
+  };
+
+  // Sign attachment categories
+  const RIGHT_SIGNS = new Set(['ാ', 'ൗ', 'ം', 'ഃ']);
+  const TUCK_RIGHT_SIGNS = new Set(['ി', 'ീ', 'ു', 'ൂ', 'ൃ']);
+  const LEFT_SIGNS = new Set(['െ', 'േ', 'ൈ']);
+
+  const STORAGE_KEY = 'ml_font_maker_glyphs_v1';
+  const META_KEY = 'ml_font_maker_meta_v1';
+  const PREFS_KEY = 'ml_font_maker_prefs_v4';
+  let glyphImages = {}, glyphMeta = {}, prefs = { scale: 100, spacing: 14, signTight: 26 };
+  try { glyphImages = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'); } catch (e) {}
+  try { glyphMeta = JSON.parse(localStorage.getItem(META_KEY) || '{}'); } catch (e) {}
+  try { prefs = { ...prefs, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }; } catch (e) {}
+
+  let importedPackChars = [], refFontFace = null, refFontKey = 'default';
+  let cachedGhostKey = '', cachedGhostScale = null;
+  let allChars = [...new Set([...groups.flatMap(g => g.chars), ...Object.keys(glyphImages)])];
+  let currentChar = 'അ', lastPastedChar = null, currentTool = 'calligraphy', showGhost = true, historyStack = [];
+
+  const ghostCanvas = document.getElementById('ghostCanvas');
+  const gctx = ghostCanvas.getContext('2d');
+  const canvas = document.getElementById('drawCanvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const overlay = document.getElementById('overlayCanvas');
+  const octx = overlay.getContext('2d');
+
+  document.getElementById('globalScale').value = prefs.scale;
+  document.getElementById('scaleVal').textContent = prefs.scale + '%';
+  document.getElementById('globalSpacing').value = prefs.spacing;
+  document.getElementById('spacingVal').textContent = prefs.spacing;
+  document.getElementById('signTight').value = prefs.signTight;
+  document.getElementById('signTightVal').textContent = prefs.signTight;
+
+  function renderGhostWatermark() {
+    gctx.clearRect(0, 0, 600, 600);
+    if (!showGhost || !currentChar) return;
+
+    const fontFamily = refFontFace
+      ? "'ReferenceMalayalamFont', system-ui, sans-serif"
+      : "system-ui, -apple-system, sans-serif";
+
+    const off = document.createElement('canvas');
+    off.width = 600; off.height = 600;
+    const ox = off.getContext('2d', { willReadFrequently: true });
+    const baseOriginY = 380;
+    ox.font = `170px ${fontFamily}`;
+    ox.textAlign = 'center';
+    ox.textBaseline = 'alphabetic';
+    ox.fillStyle = '#000000';
+
+    const measureInk = (str) => {
+      ox.clearRect(0, 0, 600, 600);
+      ox.fillText(str, 300, baseOriginY);
+      const d = ox.getImageData(0, 0, 600, 600).data;
+      let minX = 600, minY = 600, maxX = -1, maxY = -1;
+      for (let y = 0; y < 600; y++) {
+        for (let x = 0; x < 600; x++) {
+          if (d[(y * 600 + x) * 4 + 3] > 12) {
+            if (x < minX) minX = x; if (x > maxX) maxX = x;
+            if (y < minY) minY = y; if (y > maxY) maxY = y;
+          }
+        }
+      }
+      return maxX >= minX ? { minX, minY, maxX, maxY, w: maxX - minX + 1, h: maxY - minY + 1 } : null;
+    };
+
+    if (cachedGhostKey !== refFontKey || !cachedGhostScale) {
+      const bA = measureInk('അ');
+      const bWide = measureInk('ക്ഷ');
+      const bTall = measureInk('ഈ');
+      let s = bA ? (240 / bA.h) : 1.4;
+      if (bWide && bWide.w * s > 515) s = Math.min(s, 515 / bWide.w);
+      if (bTall && (baseOriginY - bTall.minY) * s > 382) s = Math.min(s, 382 / (baseOriginY - bTall.minY));
+      cachedGhostKey = refFontKey;
+      cachedGhostScale = s;
+    }
+
+    const chB = measureInk(currentChar);
+    if (!chB) return;
+
+    let scale = cachedGhostScale;
+    if (chB.w * scale > 540) scale = 540 / chB.w;
+
+    const targetBaselineY = 468;
+    const destW = chB.w * scale, destH = chB.h * scale;
+    const destX = 300 - destW / 2;
+    let destY = targetBaselineY + (chB.minY - baseOriginY) * scale;
+    if (destY < 45) destY = 45;
+    if (destY + destH > 575) destY = 575 - destH;
+
+    ox.clearRect(0, 0, 600, 600);
+    ox.fillText(currentChar, 300, baseOriginY);
+
+    gctx.save();
+    gctx.globalAlpha = 0.13;
+    gctx.drawImage(off, chB.minX, chB.minY, chB.w, chB.h, destX, destY, destW, destH);
+    gctx.restore();
+  }
+
+  function expandCoverage(cov) {
+    if (!cov) return [];
+    if (cov.format === 1 && Array.isArray(cov.glyphs)) return cov.glyphs;
+    if (cov.format === 2 && Array.isArray(cov.ranges)) {
+      const out = [];
+      for (const r of cov.ranges) for (let g = r.start; g <= r.end; g++) out.push(g);
+      return out;
+    }
+    return [];
+  }
+
+  async function loadReferenceTTF(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    try {
+      const buf = await file.arrayBuffer();
+      const refFont = opentype.parse(buf);
+
+      if (refFontFace) document.fonts.delete(refFontFace);
+      refFontFace = new FontFace('ReferenceMalayalamFont', buf);
+      await refFontFace.load();
+      document.fonts.add(refFontFace);
+      refFontKey = file.name + '_' + Date.now();
+      cachedGhostKey = '';
+
+      const idxToChar = {}, mlSingles = [];
+      for (let i = 0; i < refFont.glyphs.length; i++) {
+        const g = refFont.glyphs.get(i), u = g.unicode;
+        if (u && u >= 0x0D00 && u <= 0x0D7F) {
+          const ch = String.fromCodePoint(u);
+          idxToChar[i] = ch;
+          if (!mlSingles.includes(ch)) mlSingles.push(ch);
+        }
+      }
+
+      const sampleChars = ['അ','ക','മ','ര','ന','ത','പ'];
+      let hSum = 0, hCnt = 0, sbSum = 0, sbCnt = 0;
+      const upm = refFont.unitsPerEm || 1000;
+      for (const sc of sampleChars) {
+        const g = refFont.charToGlyph(sc);
+        if (g && g.index > 0) {
+          const bb = g.getBoundingBox(), gh = (bb.y2 - bb.y1) / upm;
+          if (gh > 0.15 && gh < 1.2) { hSum += gh; hCnt++; }
+          if (g.advanceWidth) {
+            const sb = ((g.advanceWidth - (bb.x2 - bb.x1)) / 2) * (1000 / upm);
+            if (sb >= -20 && sb <= 80) { sbSum += sb; sbCnt++; }
+          }
+        }
+      }
+      const avgRatio = hCnt ? (hSum / hCnt) : 0.54;
+      document.getElementById('globalScale').value = Math.max(70, Math.min(145, Math.round((avgRatio / 0.54) * 100)));
+      document.getElementById('globalSpacing').value = sbCnt ? Math.max(-10, Math.min(40, Math.round(sbSum / sbCnt))) : 14;
+      onBuildSettingChange();
+
+      const mlConjuncts = [];
+      try {
+        const lookups = (refFont.tables && refFont.tables.gsub && refFont.tables.gsub.lookups) || [];
+        for (const lk of lookups) {
+          if (lk.lookupType !== 4 || !lk.subtables) continue;
+          for (const sub of lk.subtables) {
+            const cov = expandCoverage(sub.coverage);
+            if (!sub.ligatureSets) continue;
+            for (let i = 0; i < cov.length; i++) {
+              const first = idxToChar[cov[i]];
+              if (!first) continue;
+              for (const lig of (sub.ligatureSets[i] || [])) {
+                const comps = (lig.components || []).map(id => idxToChar[id]);
+                if (comps.some(c => !c)) continue;
+                const seq = first + comps.join('');
+                if ([...seq].length >= 2 && [...seq].length <= 6 && seq.includes('്') && !mlConjuncts.includes(seq)) mlConjuncts.push(seq);
+              }
+            }
+          }
+        }
+      } catch (e) {}
+
+      importedPackChars = [...new Set([...mlSingles, ...mlConjuncts])];
+      allChars = [...new Set([...importedPackChars, ...groups.flatMap(g => g.chars), ...Object.keys(glyphImages)])];
+
+      const fName = (refFont.names && refFont.names.fontFamily && (refFont.names.fontFamily.en || Object.values(refFont.names.fontFamily)[0])) || file.name;
+      document.getElementById('ttfStatus').textContent = `${fName} (${mlSingles.length} അക്ഷരം, ${mlConjuncts.length} കൂട്ടക്ഷരം)`;
+      selectChar(allChars[0] || 'അ');
+      document.getElementById('drawToast').textContent = `'${fName}' പായ്ക്ക് ലോഡ് ചെയ്തു!`;
+    } catch (err) {
+      alert('TTF ഫയൽ വായിക്കാൻ സാധിച്ചില്ല: ' + err.message);
+    }
+    event.target.value = '';
+  }
+
+  function applyAvgSize() {
+    document.getElementById('globalScale').value = 100;
+    document.getElementById('globalSpacing').value = 14;
+    document.getElementById('signTight').value = 26;
+    onBuildSettingChange();
+  }
+
+  function resetAllFont() {
+    if (!confirm('മുൻപ് വരച്ച എല്ലാ അക്ഷരങ്ങളും ഫോണ്ടും പൂർണ്ണമായി മായ്ക്കണോ? (തിരിച്ചെടുക്കാൻ കഴിയില്ല)')) return;
+    glyphImages = {}; glyphMeta = {}; lastPastedChar = null;
+    localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(META_KEY);
+    allChars = [...new Set([...importedPackChars, ...groups.flatMap(g => g.chars)])];
+    closeCharModal(); selectChar(allChars[0] || 'അ');
+    document.getElementById('previewText').style.fontFamily = 'sans-serif';
+    document.getElementById('statusMsg').textContent = 'എല്ലാം മായ്ച്ചു! പുതിയതായി വരച്ചു തുടങ്ങാം.';
+    document.getElementById('drawToast').textContent = 'പഴയ ഫോണ്ട് മുഴുവൻ ക്ലിയർ ചെയ്തു!';
+    if (document.getElementById('viewExport').style.display !== 'none') switchTab('draw');
+  }
+
+  function switchTab(tab) {
+    const isDraw = (tab === 'draw');
+    document.getElementById('viewDraw').style.display = isDraw ? 'flex' : 'none';
+    document.getElementById('viewExport').style.display = isDraw ? 'none' : 'flex';
+    document.getElementById('tabDrawBtn').classList.toggle('active', isDraw);
+    document.getElementById('tabExportBtn').classList.toggle('active', !isDraw);
+    if (!isDraw) buildAndPreview();
+  }
+
+  function toggleSettings() { document.getElementById('settingsPanel').classList.toggle('open'); }
+  function toggleGhostBtn() {
+    showGhost = !showGhost;
+    document.getElementById('ghostToggleBtn').style.opacity = showGhost ? '1' : '0.45';
+    renderGhostWatermark();
+  }
+  function updateSliderText() {
+    const sz = document.getElementById('brushSize').value;
+    document.getElementById('brushVal').textContent = sz;
+    document.getElementById('sizeLabel').textContent = sz;
+    document.getElementById('smoothVal').textContent = document.getElementById('smoothLevel').value + '%';
+    document.getElementById('angleVal').textContent = document.getElementById('nibAngle').value + '°';
+  }
+  function saveGlyphMetaFromSliders() {
+    const lsb = Number(document.getElementById('glyphLsb').value), rsb = Number(document.getElementById('glyphRsb').value);
+    document.getElementById('glyphLsbVal').textContent = lsb;
+    document.getElementById('glyphRsbVal').textContent = rsb;
+    glyphMeta[currentChar] = { lsb, rsb };
+    localStorage.setItem(META_KEY, JSON.stringify(glyphMeta));
+  }
+  function loadGlyphMetaSliders() {
+    const m = glyphMeta[currentChar] || { lsb: 0, rsb: 0 };
+    document.getElementById('glyphLsb').value = m.lsb || 0;
+    document.getElementById('glyphRsb').value = m.rsb || 0;
+    document.getElementById('glyphLsbVal').textContent = m.lsb || 0;
+    document.getElementById('glyphRsbVal').textContent = m.rsb || 0;
+  }
+  function setTool(tool, btn) {
+    currentTool = tool;
+    document.querySelectorAll('.t-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('nibAngleRow').style.display = (tool === 'calligraphy') ? 'flex' : 'none';
+  }
+
+  function getSuggestionsForChar(ch) {
+    if (smartReuseMap[ch]) return [...smartReuseMap[ch]];
+    const cps = [...ch];
+    if (cps.length > 1) {
+      const list = [];
+      const tails = ['്ര', '്യ', '്വ', '്ല'];
+      let matchedTail = null;
+      for (const t of tails) { if (ch.endsWith(t)) { matchedTail = t; break; } }
+      if (matchedTail) {
+        const base = ch.slice(0, ch.length - matchedTail.length);
+        if (base) list.push(base);
+        list.push(matchedTail);
+      } else {
+        cps.forEach(c => { if (!list.includes(c)) list.push(c); });
+      }
+      return list;
+    }
+    return [];
+  }
+
+  function updateBadgeAndChips() {
+    document.getElementById('savedBadge').textContent = Object.keys(glyphImages).length;
+    const chips = document.getElementById('smartChips');
+    chips.innerHTML = '';
+    const rawList = getSuggestionsForChar(currentChar);
+    const displayList = [...rawList.filter(s => !!glyphImages[s]), ...rawList.filter(s => !glyphImages[s]).slice(0, 2)];
+    const hasRecent = lastPastedChar && lastPastedChar !== currentChar && glyphImages[lastPastedChar] && !displayList.includes(lastPastedChar);
+
+    if (displayList.length || hasRecent) {
+      const lbl = document.createElement('span'); lbl.className = 'small'; lbl.textContent = 'സജഷൻ:';
+      chips.appendChild(lbl);
+      displayList.forEach(s => {
+        const b = document.createElement('button');
+        b.className = 'chip'; b.textContent = `+ ${s}`; b.disabled = !glyphImages[s];
+        b.onclick = () => startPasteFromDataURL(glyphImages[s], s);
+        chips.appendChild(b);
+      });
+      if (hasRecent) {
+        const rb = document.createElement('button');
+        rb.className = 'chip recent'; rb.textContent = `📌 + ${lastPastedChar}`;
+        rb.onclick = () => startPasteFromDataURL(glyphImages[lastPastedChar], lastPastedChar);
+        chips.appendChild(rb);
+      }
+    }
+  }
+
+  function selectChar(ch) {
+    if (pasteLayer) cancelPaste();
+    currentChar = ch;
+    document.getElementById('activeCharLabel').textContent = ch;
+    document.getElementById('drawToast').textContent = '';
+    clearCanvas(false);
+    loadGlyphMetaSliders();
+    renderGhostWatermark();
+    if (glyphImages[ch]) {
+      const img = new Image();
+      img.onload = () => { ctx.globalCompositeOperation = 'source-over'; ctx.drawImage(img, 0, 0, 600, 600); pushHistory(); };
+      img.src = glyphImages[ch];
+    }
+    updateBadgeAndChips();
+  }
+
+  function stepChar(dir) {
+    const idx = allChars.indexOf(currentChar);
+    selectChar(allChars[(idx + dir + allChars.length) % allChars.length]);
+  }
+
+  function openCharModal() {
+    const body = document.getElementById('charModalBody');
+    const jumpBar = document.getElementById('jumpBar');
+    body.innerHTML = ''; jumpBar.innerHTML = '';
+
+    const baseGroups = [];
+    if (importedPackChars.length) baseGroups.push({ id: 'ttf_imp', tag: 'TTF Pack', title: '📥 ലോഡ് ചെയ്ത TTF Pack അക്ഷരങ്ങൾ', chars: importedPackChars });
+    groups.forEach(g => baseGroups.push(g));
+    const extraChars = allChars.filter(c => !baseGroups.some(g => g.chars.includes(c)));
+    if (extraChars.length) baseGroups.push({ id: 'custom_grp', tag: null, title: 'മറ്റുള്ളവ (Custom)', chars: extraChars });
+
+    baseGroups.forEach(g => {
+      const wrap = document.createElement('div');
+      wrap.id = 'sec_' + g.id;
+      const title = document.createElement('div'); title.className = 'cat-title'; title.textContent = g.title;
+      const grid = document.createElement('div'); grid.className = 'grid-chars';
+      g.chars.forEach(ch => {
+        const b = document.createElement('button');
+        b.className = 'c-btn' + (ch === currentChar ? ' active' : '') + (glyphImages[ch] ? ' saved' : '');
+        b.textContent = ch;
+        b.onclick = () => { selectChar(ch); closeCharModal(); };
+        grid.appendChild(b);
+      });
+      wrap.appendChild(title); wrap.appendChild(grid); body.appendChild(wrap);
+
+      if (g.tag) {
+        const jb = document.createElement('button');
+        jb.className = 'jump-btn'; jb.textContent = g.tag;
+        jb.onclick = () => wrap.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        jumpBar.appendChild(jb);
+      }
+    });
+    document.getElementById('charModal').classList.add('open');
+  }
+  function closeCharModal() { document.getElementById('charModal').classList.remove('open'); }
+
+  function addCustomChar() {
+    const val = document.getElementById('customCharInput').value.trim();
+    if (!val) return;
+    if (!allChars.includes(val)) allChars.push(val);
+    document.getElementById('customCharInput').value = '';
+    selectChar(val); closeCharModal();
+  }
+
+  function openCopyModal() {
+    const body = document.getElementById('copyModalBody');
+    body.innerHTML = '';
+    const saved = Object.keys(glyphImages);
+    if (!saved.length) {
+      body.innerHTML = '<div class="small">ആദ്യം കുറഞ്ഞത് ഒരു അക്ഷരമെങ്കിലും വരച്ച് സേവ് ചെയ്യുക!</div>';
+    } else {
+      const grid = document.createElement('div'); grid.className = 'grid-chars';
+      saved.forEach(ch => {
+        const b = document.createElement('button'); b.className = 'c-btn'; b.textContent = ch;
+        b.onclick = () => { closeCopyModal(); startPasteFromDataURL(glyphImages[ch], ch); };
+        grid.appendChild(b);
+      });
+      body.appendChild(grid);
+    }
+    document.getElementById('copyModal').classList.add('open');
+  }
+  function closeCopyModal() { document.getElementById('copyModal').classList.remove('open'); }
+
+  // Floating Paste / Move
+  let pasteLayer = null, isDraggingPaste = false, dragStartX = 0, dragStartY = 0, origPasteX = 0, origPasteY = 0;
+
+  function moveWholeDrawing() {
+    const d = ctx.getImageData(0, 0, 600, 600).data;
+    let hasInk = false;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 20) { hasInk = true; break; }
+    if (!hasInk) return;
+    const url = canvas.toDataURL(); clearCanvas(false); startPasteFromDataURL(url, null);
+  }
+
+  function refreshPasteBitmap() {
+    if (!pasteLayer) return;
+    const tw = Math.max(4, Math.round(pasteLayer.w)), th = Math.max(4, Math.round(pasteLayer.h));
+    const scaleRatio = tw / pasteLayer.origW;
+    const brush = Number(document.getElementById('brushSize').value);
+    const autoOn = document.getElementById('keepThickChk').checked;
+
+    const autoR = (autoOn && scaleRatio < 0.96) ? Math.min(12, (brush * (1 - scaleRatio)) * 0.45) : 0;
+    const r = Math.max(0, Math.min(16, autoR + (pasteLayer.extraThick || 0)));
+
+    const pad = Math.ceil(r) + 2, cw = tw + pad * 2, ch = th + pad * 2;
+    const tmp = document.createElement('canvas'); tmp.width = cw; tmp.height = ch;
+    const tx = tmp.getContext('2d', { willReadFrequently: true });
+
+    const drawOriented = (dx, dy) => {
+      if (pasteLayer.flipH) {
+        tx.save(); tx.translate(dx + tw, dy); tx.scale(-1, 1);
+        tx.drawImage(pasteLayer.img, 0, 0, tw, th); tx.restore();
+      } else {
+        tx.drawImage(pasteLayer.img, dx, dy, tw, th);
+      }
+    };
+
+    if (r < 0.4) {
+      drawOriented(pad, pad);
+    } else {
+      const rings = r > 3 ? [r * 0.5, r] : [r];
+      for (const rad of rings) {
+        const steps = Math.max(10, Math.ceil(rad * 4));
+        for (let i = 0; i < steps; i++) {
+          const ang = (i / steps) * Math.PI * 2;
+          drawOriented(pad + Math.cos(ang) * rad, pad + Math.sin(ang) * rad);
+        }
+      }
+      drawOriented(pad, pad);
+      const id = tx.getImageData(0, 0, cw, ch), d = id.data;
+      for (let i = 0; i < d.length; i += 4) {
+        if (d[i + 3] > 90) { d[i] = 0; d[i + 1] = 0; d[i + 2] = 0; d[i + 3] = 255; }
+        else d[i + 3] = 0;
+      }
+      tx.putImageData(id, 0, 0);
+    }
+
+    pasteLayer.cachedCanvas = tmp; pasteLayer.cachedPad = pad; drawOverlay();
+  }
+
+  function startPasteFromDataURL(dataURL, sourceChar = null) {
+    if (!dataURL) return;
+    if (sourceChar) lastPastedChar = sourceChar;
+    if (pasteLayer) commitPaste();
+    const img = new Image();
+    img.onload = () => {
+      const off = document.createElement('canvas'); off.width = 600; off.height = 600;
+      const ox = off.getContext('2d'); ox.drawImage(img, 0, 0, 600, 600);
+      const d = ox.getImageData(0, 0, 600, 600).data;
+      let minX = 600, minY = 600, maxX = -1, maxY = -1;
+      for (let y = 0; y < 600; y++) for (let x = 0; x < 600; x++) if (d[(y * 600 + x) * 4 + 3] > 20) {
+        if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
+      }
+      if (maxX < minX) return;
+      minX = Math.max(0, minX - 6); minY = Math.max(0, minY - 6);
+      maxX = Math.min(599, maxX + 6); maxY = Math.min(599, maxY + 6);
+      const w = maxX - minX + 1, h = maxY - minY + 1;
+      const crop = document.createElement('canvas'); crop.width = w; crop.height = h;
+      crop.getContext('2d').drawImage(off, minX, minY, w, h, 0, 0, w, h);
+      const ci = new Image();
+      ci.onload = () => {
+        pasteLayer = { img: ci, x: minX, y: minY, w, h, origW: w, origH: h, extraThick: 0, flipH: false, cachedCanvas: null, cachedPad: 0 };
+        overlay.style.pointerEvents = 'auto'; overlay.style.cursor = 'move';
+        document.getElementById('pasteBar').classList.add('active');
+        refreshPasteBitmap();
+      };
+      ci.src = crop.toDataURL();
+    };
+    img.src = dataURL;
+  }
+
+  function drawOverlay() {
+    octx.clearRect(0, 0, 600, 600);
+    if (!pasteLayer || !pasteLayer.cachedCanvas) return;
+    octx.save();
+    octx.drawImage(pasteLayer.cachedCanvas, pasteLayer.x - pasteLayer.cachedPad, pasteLayer.y - pasteLayer.cachedPad);
+    octx.strokeStyle = '#0284c7'; octx.lineWidth = 2; octx.setLineDash([8, 6]);
+    octx.strokeRect(pasteLayer.x, pasteLayer.y, pasteLayer.w, pasteLayer.h);
+    octx.restore();
+  }
+  function nudgePaste(dx, dy) { if (pasteLayer) { pasteLayer.x += dx; pasteLayer.y += dy; drawOverlay(); } }
+  function scalePaste(f) {
+    if (!pasteLayer) return;
+    const cx = pasteLayer.x + pasteLayer.w / 2, cy = pasteLayer.y + pasteLayer.h / 2;
+    pasteLayer.w = Math.max(20, pasteLayer.w * f); pasteLayer.h = Math.max(20, pasteLayer.h * f);
+    pasteLayer.x = cx - pasteLayer.w / 2; pasteLayer.y = cy - pasteLayer.h / 2; refreshPasteBitmap();
+  }
+  function flipPasteH() { if (pasteLayer) { pasteLayer.flipH = !pasteLayer.flipH; refreshPasteBitmap(); } }
+  function adjustPasteThick(delta) {
+    if (!pasteLayer) return;
+    pasteLayer.extraThick = Math.max(-8, Math.min(12, (pasteLayer.extraThick || 0) + delta)); refreshPasteBitmap();
+  }
+  function commitPaste() {
+    if (!pasteLayer) return;
+    ctx.globalCompositeOperation = 'source-over';
+    if (pasteLayer.cachedCanvas) ctx.drawImage(pasteLayer.cachedCanvas, pasteLayer.x - pasteLayer.cachedPad, pasteLayer.y - pasteLayer.cachedPad);
+    else ctx.drawImage(pasteLayer.img, pasteLayer.x, pasteLayer.y, pasteLayer.w, pasteLayer.h);
+    cancelPaste(); pushHistory();
+  }
+  function cancelPaste() {
+    pasteLayer = null; octx.clearRect(0, 0, 600, 600); overlay.style.pointerEvents = 'none';
+    document.getElementById('pasteBar').classList.remove('active');
+  }
+  overlay.addEventListener('pointerdown', (e) => {
+    if (!pasteLayer) return; overlay.setPointerCapture(e.pointerId); isDraggingPaste = true;
+    const p = getPos(e); dragStartX = p.x; dragStartY = p.y; origPasteX = pasteLayer.x; origPasteY = pasteLayer.y;
+  });
+  overlay.addEventListener('pointermove', (e) => {
+    if (!isDraggingPaste || !pasteLayer) return;
+    const p = getPos(e); pasteLayer.x = origPasteX + (p.x - dragStartX); pasteLayer.y = origPasteY + (p.y - dragStartY); drawOverlay();
+  });
+  overlay.addEventListener('pointerup', () => { isDraggingPaste = false; });
+  overlay.addEventListener('pointercancel', () => { isDraggingPaste = false; });
+
+  // Smooth Drawing Engine
+  let isDrawing = false, hasMoved = false, stabX = 0, stabY = 0, lastDrawX = 0, lastDrawY = 0, lastMidX = 0, lastMidY = 0, lastW = 20, lastMidW = 20, lastTime = 0;
+  function getPos(ev) {
+    const r = canvas.getBoundingClientRect();
+    return { x: (ev.clientX - r.left) * (600 / r.width), y: (ev.clientY - r.top) * (600 / r.height) };
+  }
+  function computeTargetWidth(ev, speed) {
+    const base = Number(document.getElementById('brushSize').value);
+    const hasPen = ev.pointerType === 'pen' && ev.pressure > 0 && ev.pressure <= 1;
+    if (currentTool === 'mono' || currentTool === 'calligraphy') return base;
+    if (currentTool === 'eraser') return base * 1.35;
+    if (currentTool === 'fountain') return base * (hasPen ? (0.45 + ev.pressure * 0.75) : Math.max(0.42, Math.min(1.12, 1.12 - speed * 0.28)));
+    if (currentTool === 'brush') return base * (hasPen ? (0.22 + ev.pressure * 1.15) : Math.max(0.24, Math.min(1.35, 1.35 - speed * 0.45)));
+    return base;
+  }
+  function stamp(x, y, size) {
+    ctx.globalCompositeOperation = (currentTool === 'eraser') ? 'destination-out' : 'source-over';
+    ctx.fillStyle = '#000000';
+    if (currentTool === 'calligraphy') {
+      const rad = -Number(document.getElementById('nibAngle').value) * Math.PI / 180;
+      ctx.beginPath(); ctx.ellipse(x, y, Math.max(2, size * 0.62), Math.max(1.5, size * 0.16), rad, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.beginPath(); ctx.arc(x, y, Math.max(1, size / 2), 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  function drawQuadSegment(x0, y0, w0, cx, cy, x1, y1, w1) {
+    const dist = Math.hypot(cx - x0, cy - y0) + Math.hypot(x1 - cx, y1 - cy);
+    const steps = Math.max(4, Math.ceil(dist / (currentTool === 'calligraphy' ? 1.1 : 1.5)));
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps, mt = 1 - t;
+      stamp(mt * mt * x0 + 2 * mt * t * cx + t * t * x1, mt * mt * y0 + 2 * mt * t * cy + t * t * y1, w0 + (w1 - w0) * t);
+    }
+  }
+  function pushHistory() { if (historyStack.length > 25) historyStack.shift(); historyStack.push(canvas.toDataURL()); }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture(e.pointerId); isDrawing = true; hasMoved = false;
+    const p = getPos(e); stabX = p.x; stabY = p.y; lastDrawX = p.x; lastDrawY = p.y; lastMidX = p.x; lastMidY = p.y;
+    lastTime = performance.now(); lastW = computeTargetWidth(e, 0.2); lastMidW = lastW; stamp(p.x, p.y, lastW);
+  });
+  canvas.addEventListener('pointermove', (e) => {
+    if (!isDrawing) return;
+    const alpha = 1 - (Number(document.getElementById('smoothLevel').value) / 100) * 0.85;
+    const events = (e.getCoalescedEvents && e.getCoalescedEvents().length) ? e.getCoalescedEvents() : [e];
+    for (const ev of events) {
+      const raw = getPos(ev); stabX += (raw.x - stabX) * alpha; stabY += (raw.y - stabY) * alpha;
+      const dist = Math.hypot(stabX - lastDrawX, stabY - lastDrawY);
+      if (dist < 1.8) continue; hasMoved = true;
+      const now = performance.now(), speed = dist / Math.max(2, now - lastTime); lastTime = now;
+      const curW = lastW * 0.68 + computeTargetWidth(ev, speed) * 0.32;
+      const midX = (lastDrawX + stabX) / 2, midY = (lastDrawY + stabY) / 2, midW = (lastW + curW) / 2;
+      drawQuadSegment(lastMidX, lastMidY, lastMidW, lastDrawX, lastDrawY, midX, midY, midW);
+      lastMidX = midX; lastMidY = midY; lastMidW = midW; lastDrawX = stabX; lastDrawY = stabY; lastW = curW;
+    }
+  });
+  function finishStroke() {
+    if (!isDrawing) return; isDrawing = false;
+    if (hasMoved) drawQuadSegment(lastMidX, lastMidY, lastMidW, lastDrawX, lastDrawY, stabX, stabY, currentTool === 'brush' ? Math.max(3, lastW * 0.65) : lastW);
+    ctx.globalCompositeOperation = 'source-over'; pushHistory();
+  }
+  canvas.addEventListener('pointerup', finishStroke);
+  canvas.addEventListener('pointercancel', finishStroke);
+
+  function undoStroke() {
+    if (pasteLayer) { cancelPaste(); return; }
+    ctx.globalCompositeOperation = 'source-over';
+    if (historyStack.length <= 1) { clearCanvas(true); return; }
+    historyStack.pop();
+    const img = new Image(); img.onload = () => { ctx.clearRect(0, 0, 600, 600); ctx.drawImage(img, 0, 0, 600, 600); };
+    img.src = historyStack[historyStack.length - 1];
+  }
+  function clearCanvas(saveHist = true) {
+    if (pasteLayer) cancelPaste();
+    ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(0, 0, 600, 600);
+    if (saveHist) historyStack = [canvas.toDataURL()];
+  }
+  function loadImageToCanvas(event) {
+    const file = event.target.files[0]; if (!file) return;
+    const img = new Image();
+    img.onload = () => {
+      ctx.globalCompositeOperation = 'source-over'; ctx.clearRect(0, 0, 600, 600);
+      const scale = Math.min(440 / img.width, 440 / img.height), w = img.width * scale, h = img.height * scale;
+      ctx.drawImage(img, (600 - w) / 2, (520 - h) / 2, w, h);
+      const id = ctx.getImageData(0, 0, 600, 600), d = id.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const lum = 0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2];
+        if (d[i+3] > 60 && lum < 165) { d[i] = 0; d[i+1] = 0; d[i+2] = 0; d[i+3] = 255; } else d[i+3] = 0;
+      }
+      ctx.putImageData(id, 0, 0); pushHistory();
+    };
+    img.src = URL.createObjectURL(file); event.target.value = '';
+  }
+  function saveCurrentGlyph(goNext) {
+    if (pasteLayer) commitPaste();
+    const d = ctx.getImageData(0, 0, 600, 600).data; let hasInk = false;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 128) { hasInk = true; break; }
+    if (!hasInk) delete glyphImages[currentChar]; else glyphImages[currentChar] = canvas.toDataURL();
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(glyphImages)); updateBadgeAndChips();
+    const savedChar = currentChar;
+    if (goNext) { stepChar(1); document.getElementById('drawToast').textContent = `'${savedChar}' സേവ് ചെയ്തു! അടുത്തത്: '${currentChar}'`; }
+    else document.getElementById('drawToast').textContent = `'${savedChar}' സേവ് ചെയ്തു!`;
+  }
+
+  // Vector Tracer & Font Builder
+  function loopArea(pts) {
+    let sum = 0;
+    for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; sum += a.x * b.y - b.x * a.y; }
+    return Math.abs(sum) * 0.5;
+  }
+  function extractContoursFromDataURL(dataURL) {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        const S = 200, off = document.createElement('canvas'); off.width = S; off.height = S;
+        const octx2 = off.getContext('2d'); octx2.drawImage(img, 0, 0, S, S);
+        const raw = octx2.getImageData(0, 0, S, S).data;
+        const grid = Array.from({ length: S + 2 }, () => new Uint8Array(S + 2));
+        for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (raw[(y * S + x) * 4 + 3] > 90) grid[y + 1][x + 1] = 1;
+
+        const edgeMap = new Map();
+        const addEdge = (x1, y1, x2, y2) => { const k = `${x1},${y1}`; if (!edgeMap.has(k)) edgeMap.set(k, []); edgeMap.get(k).push({ x1, y1, x2, y2, used: false }); };
+        for (let y = 1; y <= S; y++) for (let x = 1; x <= S; x++) {
+          if (!grid[y][x]) continue;
+          if (!grid[y - 1][x]) addEdge(x, y, x + 1, y); if (!grid[y][x + 1]) addEdge(x + 1, y, x + 1, y + 1);
+          if (!grid[y + 1][x]) addEdge(x + 1, y + 1, x, y + 1); if (!grid[y][x - 1]) addEdge(x, y + 1, x, y);
+        }
+        const loops = [];
+        for (const edges of edgeMap.values()) for (const startEdge of edges) {
+          if (startEdge.used) continue; const pts = []; let cur = startEdge;
+          while (cur && !cur.used) {
+            cur.used = true; pts.push({ x: cur.x1, y: cur.y1 });
+            const dx = cur.x2 - cur.x1, dy = cur.y2 - cur.y1;
+            const nextList = (edgeMap.get(`${cur.x2},${cur.y2}`) || []).filter(e => !e.used);
+            if (!nextList.length) break;
+            cur = nextList.length === 1 ? nextList[0] : (nextList.find(e => (e.x2 - e.x1) === -dy && (e.y2 - e.y1) === dx) || nextList[0]);
+          }
+          if (pts.length >= 4 && loopArea(pts) >= 4) loops.push(pts);
+        }
+        const simplified = loops.map(pts => {
+          const clean = [];
+          for (let i = 0; i < pts.length; i++) {
+            const p0 = pts[(i - 1 + pts.length) % pts.length], p1 = pts[i], p2 = pts[(i + 1) % pts.length];
+            if ((p1.x - p0.x) * (p2.y - p1.y) !== (p1.y - p0.y) * (p2.x - p1.x)) clean.push(p1);
+          }
+          return rdpClosed(clean.length >= 3 ? clean : pts, 0.9);
+        }).filter(l => l.length >= 3);
+        resolve({ loops: simplified, gridSize: S });
+      };
+      img.src = dataURL;
+    });
+  }
+  function rdpClosed(pts, eps) {
+    if (pts.length < 4) return pts; const h = Math.floor(pts.length / 2);
+    return [...rdpOpen(pts.slice(0, h + 1), eps).slice(0, -1), ...rdpOpen([...pts.slice(h), pts[0]], eps).slice(0, -1)];
+  }
+  function rdpOpen(pts, eps) {
+    if (pts.length <= 2) return pts; let maxD = 0, idx = 0; const a = pts[0], b = pts[pts.length - 1];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+      const d = l2 === 0 ? Math.hypot(pts[i].x - a.x, pts[i].y - a.y) : Math.abs(dy * pts[i].x - dx * pts[i].y + b.x * a.y - b.y * a.x) / Math.sqrt(l2);
+      if (d > maxD) { maxD = d; idx = i; }
+    }
+    return maxD > eps ? [...rdpOpen(pts.slice(0, idx + 1), eps).slice(0, -1), ...rdpOpen(pts.slice(idx), eps)] : [a, b];
+  }
+
+  async function buildGlyphPathAndWidth(dataURL, ch, baseGap, fontScale, signTight) {
+    const { loops, gridSize } = await extractContoursFromDataURL(dataURL);
+    const scale = (1000 / gridSize) * 1.35 * fontScale;
+    const baselineGridY = gridSize * 0.78 + 1;
+    let minX = Infinity, maxX = -Infinity;
+    const fontLoops = loops.map(loop => loop.map(p => {
+      const fx = (p.x - 1) * scale, fy = (baselineGridY - p.y) * scale;
+      if (fx < minX) minX = fx; if (fx > maxX) maxX = fx;
+      return { x: fx, y: fy };
+    }));
+
+    const path = new opentype.Path();
+    let advWidth = Math.round(400 * fontScale);
+    if (fontLoops.length && isFinite(minX)) {
+      const meta = glyphMeta[ch] || { lsb: 0, rsb: 0 };
+      let lsb = baseGap + (meta.lsb || 0);
+      let rsb = baseGap + (meta.rsb || 0);
+
+      // Automatic tight attachment for Malayalam vowel signs & Chandrakkala
+      if (RIGHT_SIGNS.has(ch)) {
+        lsb = (baseGap - signTight) + (meta.lsb || 0);
+        rsb = Math.max(-4, baseGap - Math.round(signTight * 0.25)) + (meta.rsb || 0);
+      } else if (TUCK_RIGHT_SIGNS.has(ch)) {
+        lsb = (baseGap - signTight - 12) + (meta.lsb || 0);
+        rsb = Math.max(-4, baseGap - Math.round(signTight * 0.35)) + (meta.rsb || 0);
+      } else if (LEFT_SIGNS.has(ch)) {
+        lsb = Math.max(0, baseGap - Math.round(signTight * 0.2)) + (meta.lsb || 0);
+        rsb = (baseGap - signTight) + (meta.rsb || 0);
+      } else if (ch === '്') {
+        const w = maxX - minX;
+        lsb = -Math.round(w * 0.75 + signTight * 0.5) + (meta.lsb || 0);
+        rsb = Math.round(baseGap * 0.4) + (meta.rsb || 0);
+      }
+
+      const shiftX = lsb - minX;
+      advWidth = ch === '്'
+        ? Math.max(0, Math.round((maxX - minX) + lsb + rsb))
+        : Math.max(30, Math.round((maxX - minX) + lsb + rsb));
+
+      for (const pts of fontLoops) {
+        const shifted = pts.map(p => ({ x: p.x + shiftX, y: p.y }));
+        const n = shifted.length;
+        let cur = { x: (shifted[n - 1].x + shifted[0].x) / 2, y: (shifted[n - 1].y + shifted[0].y) / 2 };
+        path.moveTo(Math.round(cur.x), Math.round(cur.y));
+        for (let i = 0; i < n; i++) {
+          const p = shifted[i], nxt = shifted[(i + 1) % n];
+          const end = { x: (p.x + nxt.x) / 2, y: (p.y + nxt.y) / 2 };
+          path.curveTo(
+            Math.round(cur.x + (2 / 3) * (p.x - cur.x)), Math.round(cur.y + (2 / 3) * (p.y - cur.y)),
+            Math.round(end.x + (2 / 3) * (p.x - end.x)), Math.round(end.y + (2 / 3) * (p.y - end.y)),
+            Math.round(end.x), Math.round(end.y)
+          );
+          cur = end;
+        }
+        path.close();
+      }
+    }
+    return { path, advWidth };
+  }
+
+  function getPathBounds(path) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const c of path.commands) {
+      if (c.x !== undefined) {
+        if (c.x < minX) minX = c.x; if (c.x > maxX) maxX = c.x;
+        if (c.y < minY) minY = c.y; if (c.y > maxY) maxY = c.y;
+      }
+      if (c.x1 !== undefined) {
+        if (c.x1 < minX) minX = c.x1; if (c.x1 > maxX) maxX = c.x1;
+        if (c.y1 < minY) minY = c.y1; if (c.y1 > maxY) maxY = c.y1;
+      }
+      if (c.x2 !== undefined) {
+        if (c.x2 < minX) minX = c.x2; if (c.x2 > maxX) maxX = c.x2;
+        if (c.y2 < minY) minY = c.y2; if (c.y2 > maxY) maxY = c.y2;
+      }
+    }
+    return isFinite(minX) ? { minX, minY, maxX, maxY, w: maxX - minX, h: maxY - minY } : null;
+  }
+
+  function cloneShiftedPath(srcPath, dx, dy, targetPath) {
+    for (const c of srcPath.commands) {
+      if (c.type === 'M') targetPath.moveTo(Math.round(c.x + dx), Math.round(c.y + dy));
+      else if (c.type === 'L') targetPath.lineTo(Math.round(c.x + dx), Math.round(c.y + dy));
+      else if (c.type === 'C') targetPath.curveTo(
+        Math.round(c.x1 + dx), Math.round(c.y1 + dy),
+        Math.round(c.x2 + dx), Math.round(c.y2 + dy),
+        Math.round(c.x + dx), Math.round(c.y + dy)
+      );
+      else if (c.type === 'Q') targetPath.quadraticCurveTo(
+        Math.round(c.x1 + dx), Math.round(c.y1 + dy),
+        Math.round(c.x + dx), Math.round(c.y + dy)
+      );
+      else if (c.type === 'Z') targetPath.close();
+    }
+  }
+
+  function makeFallbackViramaPath(fontScale) {
+    const p = new opentype.Path(), s = fontScale;
+    p.moveTo(Math.round(20 * s), Math.round(670 * s));
+    p.curveTo(Math.round(20 * s), Math.round(570 * s), Math.round(130 * s), Math.round(570 * s), Math.round(130 * s), Math.round(670 * s));
+    p.lineTo(Math.round(108 * s), Math.round(670 * s));
+    p.curveTo(Math.round(108 * s), Math.round(605 * s), Math.round(42 * s), Math.round(605 * s), Math.round(42 * s), Math.round(670 * s));
+    p.close();
+    return p;
+  }
+
+  function buildCombinedHalfGlyph(basePath, baseAdv, viramaPath, baseGap, signTight) {
+    const combined = new opentype.Path();
+    cloneShiftedPath(basePath, 0, 0, combined);
+    const bb = getPathBounds(basePath), vb = getPathBounds(viramaPath);
+    if (!bb || !vb) return { path: combined, advWidth: baseAdv };
+
+    // Tuck Chandrakkala closely over the top-right shoulder of the consonant
+    const targetVX = bb.maxX - vb.w * (0.45 + Math.min(0.35, signTight / 120));
+    const dx = targetVX - vb.minX;
+    const minSafeY = bb.maxY - vb.h * 0.12;
+    const dy = (vb.minY < minSafeY) ? (minSafeY - vb.minY) : 0;
+    cloneShiftedPath(viramaPath, dx, dy, combined);
+
+    const advWidth = Math.max(baseAdv, Math.round(targetVX + vb.w + Math.max(2, baseGap - Math.round(signTight * 0.25))));
+    return { path: combined, advWidth };
+  }
+
+  function buildLigatureLookup(specs, charToIdx) {
+    const byFirst = new Map();
+    for (const spec of specs) {
+      const gIds = spec.seq.map(c => typeof c === 'number' ? c : charToIdx[c]);
+      if (gIds.some(id => id === undefined)) continue;
+      const first = gIds[0];
+      if (!byFirst.has(first)) byFirst.set(first, []);
+      byFirst.get(first).push({ ligGlyph: spec.glyphIdx, components: gIds.slice(1) });
+    }
+    const covGlyphs = [...byFirst.keys()].sort((a, b) => a - b);
+    if (!covGlyphs.length) return null;
+    const ligatureSets = covGlyphs.map(id => byFirst.get(id).sort((a, b) => b.components.length - a.components.length));
+    return {
+      lookupType: 4, lookupFlag: 0,
+      subtables: [{ substFormat: 1, coverage: { format: 1, glyphs: covGlyphs }, ligatureSets }]
+    };
+  }
+
+  async function buildFontObject() {
+    const familyName = (document.getElementById('fontName').value || 'MyMalayalamFont').trim();
+    const baseGap = Number(document.getElementById('globalSpacing').value);
+    const fontScale = Number(document.getElementById('globalScale').value) / 100;
+    const signTight = Number(document.getElementById('signTight').value);
+
+    const glyphs = [
+      new opentype.Glyph({ name: '.notdef', unicode: 0, advanceWidth: 600, path: new opentype.Path() }),
+      new opentype.Glyph({ name: 'space', unicode: 32, advanceWidth: Math.round(260 * fontScale), path: new opentype.Path() })
+    ];
+
+    const entries = Object.entries(glyphImages);
+    if (!entries.length) {
+      document.getElementById('statusMsg').textContent = 'ആദ്യം വരയ്ക്കുക ടാബിൽ അക്ഷരങ്ങൾ വരച്ച് സേവ് ചെയ്യുക!';
+      return null;
+    }
+
+    const charToIdx = { ' ': 1 };
+    const akhnSpecs = [], blwfSpecs = [], pstfSpecs = [], halfSpecs = [], baseGlyphRecords = [];
+
+    for (const [ch, dataURL] of entries) {
+      if ([...ch].length === 1) {
+        const { path, advWidth } = await buildGlyphPathAndWidth(dataURL, ch, baseGap, fontScale, signTight);
+        const code = ch.codePointAt(0);
+        const idx = glyphs.length;
+        charToIdx[ch] = idx;
+        glyphs.push(new opentype.Glyph({
+          name: 'uni' + code.toString(16).toUpperCase().padStart(4, '0'),
+          unicode: code, advanceWidth: advWidth, path
+        }));
+        if (code >= 0x0D15 && code <= 0x0D39) {
+          baseGlyphRecords.push({ idx, path, advWidth, name: 'u' + code.toString(16).toUpperCase() });
+        }
+      }
+    }
+
+    const conjunctEntries = entries.filter(([ch]) => [...ch].length > 1 && ch !== '്ര');
+    for (const [ch] of conjunctEntries) {
+      for (const comp of [...ch]) {
+        if (charToIdx[comp] === undefined) {
+          const code = comp.codePointAt(0);
+          charToIdx[comp] = glyphs.length;
+          glyphs.push(new opentype.Glyph({
+            name: 'uni' + code.toString(16).toUpperCase().padStart(4, '0'),
+            unicode: code,
+            advanceWidth: (comp === '്') ? Math.round(40 * fontScale) : Math.round(400 * fontScale),
+            path: (comp === '്') ? makeFallbackViramaPath(fontScale) : new opentype.Path()
+          }));
+        }
+      }
+    }
+
+    if (charToIdx['ഔ'] !== undefined) {
+      ['ഒ', 'ൗ'].forEach(comp => {
+        if (charToIdx[comp] === undefined) {
+          const code = comp.codePointAt(0);
+          charToIdx[comp] = glyphs.length;
+          glyphs.push(new opentype.Glyph({
+            name: 'uni' + code.toString(16).toUpperCase().padStart(4, '0'),
+            unicode: code, advanceWidth: Math.round(400 * fontScale), path: new opentype.Path()
+          }));
+        }
+      });
+      akhnSpecs.push({ seq: ['ഒ', 'ൗ'], glyphIdx: charToIdx['ഔ'] });
+    }
+
+    for (const [ch, dataURL] of conjunctEntries) {
+      const cps = [...ch];
+      const { path, advWidth } = await buildGlyphPathAndWidth(dataURL, ch, baseGap, fontScale, signTight);
+      const ligName = 'lig_' + cps.map(c => c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')).join('_');
+      const g = new opentype.Glyph({ name: ligName, advanceWidth: advWidth, path });
+      g.unicodes = [];
+      const idx = glyphs.length;
+      glyphs.push(g);
+
+      if (ch === '്ല') blwfSpecs.push({ seq: cps, glyphIdx: idx });
+      else if (ch === '്യ' || ch === '്വ') pstfSpecs.push({ seq: cps, glyphIdx: idx });
+      else {
+        akhnSpecs.push({ seq: cps, glyphIdx: idx });
+        baseGlyphRecords.push({ idx, path, advWidth, name: ligName });
+        if (ch === 'ന്റ' && charToIdx['ൻ'] !== undefined) akhnSpecs.push({ seq: ['ൻ', '്', 'റ'], glyphIdx: idx });
+      }
+    }
+
+    if (baseGlyphRecords.length > 0) {
+      if (charToIdx['്'] === undefined) {
+        charToIdx['്'] = glyphs.length;
+        glyphs.push(new opentype.Glyph({
+          name: 'uni0D4D', unicode: 0x0D4D,
+          advanceWidth: Math.round(40 * fontScale),
+          path: makeFallbackViramaPath(fontScale)
+        }));
+      }
+      const viramaIdx = charToIdx['്'];
+      const viramaPath = glyphs[viramaIdx].path;
+
+      for (const rec of baseGlyphRecords) {
+        const comb = buildCombinedHalfGlyph(rec.path, rec.advWidth, viramaPath, baseGap, signTight);
+        const hg = new opentype.Glyph({
+          name: rec.name + '_virama',
+          advanceWidth: comb.advWidth,
+          path: comb.path
+        });
+        hg.unicodes = [];
+        const hIdx = glyphs.length;
+        glyphs.push(hg);
+        halfSpecs.push({ seq: [rec.idx, viramaIdx], glyphIdx: hIdx });
+      }
+    }
+
+    const font = new opentype.Font({
+      familyName, styleName: 'Regular', unitsPerEm: 1000,
+      ascender: Math.round(850 * Math.max(1, fontScale)),
+      descender: Math.round(-220 * Math.max(1, fontScale)),
+      glyphs
+    });
+
+    const lookups = [], features = [];
+    const akhnLookup = buildLigatureLookup(akhnSpecs, charToIdx);
+    if (akhnLookup) {
+      const lIdx = lookups.length; lookups.push(akhnLookup);
+      features.push({ tag: 'akhn', feature: { featureParams: 0, lookupListIndexes: [lIdx] } });
+      features.push({ tag: 'liga', feature: { featureParams: 0, lookupListIndexes: [lIdx] } });
+    }
+    const blwfLookup = buildLigatureLookup(blwfSpecs, charToIdx);
+    if (blwfLookup) {
+      const lIdx = lookups.length; lookups.push(blwfLookup);
+      features.push({ tag: 'blwf', feature: { featureParams: 0, lookupListIndexes: [lIdx] } });
+    }
+    const halfLookup = buildLigatureLookup(halfSpecs, charToIdx);
+    if (halfLookup) {
+      const lIdx = lookups.length; lookups.push(halfLookup);
+      features.push({ tag: 'half', feature: { featureParams: 0, lookupListIndexes: [lIdx] } });
+    }
+    const pstfLookup = buildLigatureLookup(pstfSpecs, charToIdx);
+    if (pstfLookup) {
+      const lIdx = lookups.length; lookups.push(pstfLookup);
+      features.push({ tag: 'pstf', feature: { featureParams: 0, lookupListIndexes: [lIdx] } });
+    }
+
+    if (lookups.length > 0) {
+      features.sort((a, b) => a.tag.localeCompare(b.tag));
+      const fIdxs = features.map((_, i) => i);
+      font.tables.gsub = {
+        version: 1,
+        scripts: [
+          { tag: 'DFLT', script: { defaultLangSys: { reserved: 0, reqFeatureIndex: 65535, featureIndexes: fIdxs }, langSysRecords: [] } },
+          { tag: 'mlm2', script: { defaultLangSys: { reserved: 0, reqFeatureIndex: 65535, featureIndexes: fIdxs }, langSysRecords: [] } },
+          { tag: 'mlym', script: { defaultLangSys: { reserved: 0, reqFeatureIndex: 65535, featureIndexes: fIdxs }, langSysRecords: [] } }
+        ],
+        features,
+        lookups
+      };
+    }
+
+    return font;
+  }
+
+  let activeFontFace = null, buildTimer = null;
+  function stepSlider(id, d, min, max) {
+    const el = document.getElementById(id);
+    el.value = Math.max(min, Math.min(max, Number(el.value) + d));
+    onBuildSettingChange();
+  }
+  function onBuildSettingChange() {
+    const scale = Number(document.getElementById('globalScale').value);
+    const spacing = Number(document.getElementById('globalSpacing').value);
+    const signTight = Number(document.getElementById('signTight').value);
+    document.getElementById('scaleVal').textContent = scale + '%';
+    document.getElementById('spacingVal').textContent = spacing;
+    document.getElementById('signTightVal').textContent = signTight;
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ scale, spacing, signTight }));
+    clearTimeout(buildTimer);
+    buildTimer = setTimeout(buildAndPreview, 220);
+  }
+
+  async function buildAndPreview() {
+    document.getElementById('statusMsg').textContent = 'ഫോണ്ട് അപ്‌ഡേറ്റ് ചെയ്യുന്നു...';
+    const font = await buildFontObject();
+    if (!font) return null;
+    try {
+      const buf = font.toArrayBuffer();
+      if (activeFontFace) document.fonts.delete(activeFontFace);
+      activeFontFace = new FontFace('UserPreviewFont', buf);
+      await activeFontFace.load();
+      document.fonts.add(activeFontFace);
+      document.getElementById('previewText').style.fontFamily = "'UserPreviewFont', sans-serif";
+      const conjCount = Object.keys(glyphImages).filter(k => [...k].length > 1).length;
+      document.getElementById('statusMsg').textContent = `തയ്യാർ! (${Object.keys(glyphImages).length} അക്ഷരങ്ങൾ, ${conjCount} കൂട്ടക്ഷരങ്ങൾ)`;
+    } catch (err) {
+      document.getElementById('statusMsg').textContent = 'പിശക്: ' + err.message;
+    }
+    return font;
+  }
+
+  async function downloadFont() {
+    const font = await buildAndPreview();
+    if (!font) return;
+    const blob = new Blob([font.toArrayBuffer()], { type: 'font/ttf' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url;
+    a.download = (document.getElementById('fontName').value || 'MyMalayalamFont').trim() + '.ttf';
+    a.click(); URL.revokeObjectURL(url);
+  }
+
+  updateSliderText();
+  selectChar('അ');
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => { cachedGhostKey = ''; renderGhostWatermark(); });
+  }
+</script>
+</body>
+</html>

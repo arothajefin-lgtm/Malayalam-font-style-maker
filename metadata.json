@@ -1,0 +1,6 @@
+{
+  "name": "Lipi Studio",
+  "description": "Hand-drawn Malayalam and English font creator studio built natively with Kotlin and Jetpack Compose.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
