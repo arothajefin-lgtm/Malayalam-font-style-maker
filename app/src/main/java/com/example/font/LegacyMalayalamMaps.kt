@@ -77,6 +77,7 @@ object LegacyMalayalamMaps {
     }
 
     fun normalizeLegacyCodePoint(cp: Int): Int {
+        if (cp in 0xF000..0xF0FF) return cp and 0xFF
         if (cp in 0..255) return cp
         return win1252ToByte[cp.toChar()] ?: cp
     }

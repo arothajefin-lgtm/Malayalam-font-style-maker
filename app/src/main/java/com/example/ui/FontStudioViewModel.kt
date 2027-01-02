@@ -85,12 +85,13 @@ data class StudioUiState(
     // ASCII / Legacy -> Unicode Converter State
     val converterPreset: LegacyPreset = LegacyPreset.ML_TT,
     val legacySourceName: String = "",
+    val legacyIsCffOtf: Boolean = false,
     val legacySlots: List<LegacySlotMapping> = emptyList(),
     val convertedFontName: String = "ConvertedUnicodeFont",
     val convertedTtfFile: File? = null,
     val convertedTypeface: Typeface? = null,
     val convertedPreviewText: String = "മലയാളം യൂണികോഡ് ഫോണ്ട് കാക്ക എക്സ്പോ ABC 123",
-    val converterFontStatus: String = "ഏതെങ്കിലും ASCII / ML-TT / FML .ttf ഫയൽ തിരഞ്ഞെടുക്കുക.",
+    val converterFontStatus: String = "പഴയ ASCII / ML-TT / FML (.ttf അല്ലെങ്കിൽ .otf) ഫയൽ തിരഞ്ഞെടുക്കുക.",
     val isConvertingFont: Boolean = false,
     val legacyInputText: String = "adbmjw",
     val convertedUnicodeText: String = "മലയാളം",
@@ -672,21 +673,30 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update {
             it.copy(
                 legacySourceName = inspection.fontName,
+                legacyIsCffOtf = inspection.isCffOtf,
                 legacySlots = inspection.mappedSlots,
                 convertedFontName = outName,
-                converterFontStatus = "${inspection.mappedSlots.size} Unicode glyphs മാപ്പ് ചെയ്തു — .ttf നിർമ്മിക്കുന്നു...",
+                converterFontStatus = "${inspection.mappedSlots.size} Unicode glyphs മാപ്പ് ചെയ്തു — .ttf/.otf നിർമ്മിക്കുന്നു...",
             )
         }
         if (inspection.mappedSlots.isEmpty()) {
             _uiState.update {
                 it.copy(
                     isConvertingFont = false,
+                    convertedTtfFile = null,
+                    convertedTypeface = null,
                     converterFontStatus = "ML-TT/FML ASCII ഗ്ലിഫുകൾ കണ്ടെത്താനായില്ല. മറ്റൊരു Preset ശ്രമിക്കുക.",
                 )
             }
             return
         }
-        val res = repository.convertLegacySlotsToUnicodeTtf(outName, inspection.mappedSlots)
+        val defaultExt = if (inspection.isCffOtf) "otf" else "ttf"
+        val res = repository.convertLegacySlotsToUnicodeTtf(
+            familyName = outName,
+            slots = inspection.mappedSlots,
+            isCffOtf = inspection.isCffOtf,
+            extension = defaultExt,
+        )
         if (!res.ok || res.ttfFile == null) {
             _uiState.update {
                 it.copy(
@@ -709,7 +719,7 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
                 convertedTtfFile = res.ttfFile,
                 convertedTypeface = tf,
                 converterFontStatus = "തയ്യാർ! '${inspection.fontName}' → Unicode (${res.glyphCount} glyphs, ${res.conjunctCount} conjuncts)",
-                converterToast = "Unicode .ttf വിജയകരമായി നിർമ്മിച്ചു!",
+                converterToast = "Unicode .$defaultExt വിജയകരമായി നിർമ്മിച്ചു! താഴെ Download അമർത്തുക.",
             )
         }
     }
@@ -722,22 +732,32 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
         _uiState.update { it.copy(convertedPreviewText = text) }
     }
 
-    fun exportConvertedTtfToUri(uri: Uri) {
+    fun exportConvertedFontToUri(uri: Uri, extension: String) {
         viewModelScope.launch {
-            val slots = _uiState.value.legacySlots
-            val file = _uiState.value.convertedTtfFile ?: if (slots.isNotEmpty()) {
-                repository.convertLegacySlotsToUnicodeTtf(_uiState.value.convertedFontName, slots).ttfFile
-            } else null
-
-            if (file == null || !file.exists()) {
-                _uiState.update { it.copy(converterToast = "ആദ്യം ഒരു Legacy .ttf ഫയൽ കൺവേർട്ട് ചെയ്യുക.") }
+            val state = _uiState.value
+            val slots = state.legacySlots
+            if (slots.isEmpty()) {
+                _uiState.update { it.copy(converterToast = "ആദ്യം ഒരു Legacy .ttf / .otf ഫയൽ തിരഞ്ഞെടുക്കുക.") }
+                return@launch
+            }
+            val cleanExt = if (extension.equals("otf", ignoreCase = true)) "otf" else "ttf"
+            val cleanName = state.convertedFontName.trim().ifEmpty { "ConvertedUnicodeFont" }
+            val res = repository.convertLegacySlotsToUnicodeTtf(
+                familyName = cleanName,
+                slots = slots,
+                isCffOtf = state.legacyIsCffOtf,
+                extension = cleanExt,
+            )
+            val file = res.ttfFile
+            if (!res.ok || file == null || !file.exists()) {
+                _uiState.update { it.copy(converterToast = res.error ?: "ഫോണ്ട് ഫയൽ നിർമ്മിക്കാൻ സാധിച്ചില്ല.") }
                 return@launch
             }
             val ok = repository.copyFileToUri(file, uri)
             _uiState.update {
                 it.copy(
                     convertedTtfFile = file,
-                    converterToast = if (ok) "${_uiState.value.convertedFontName}.ttf ഡൗൺലോഡ് ചെയ്തു!" else "സേവ് പരാജയപ്പെട്ടു.",
+                    converterToast = if (ok) "$cleanName.$cleanExt ഡൗൺലോഡ് ചെയ്തു!" else "സേവ് പരാജയപ്പെട്ടു.",
                 )
             }
         }

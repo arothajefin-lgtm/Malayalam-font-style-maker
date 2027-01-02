@@ -7,10 +7,11 @@ import android.graphics.Paint
 import android.graphics.Path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 data class LegacySlotMapping(
@@ -26,6 +27,7 @@ data class LegacyFontInspection(
     val ok: Boolean,
     val fontName: String = "",
     val presetUsed: LegacyPreset = LegacyPreset.ML_TT,
+    val isCffOtf: Boolean = false,
     val totalCmapEntries: Int = 0,
     val mappedSlots: List<LegacySlotMapping> = emptyList(),
     val error: String? = null,
@@ -34,11 +36,11 @@ data class LegacyFontInspection(
 object LegacyFontConverter {
 
     suspend fun inspectLegacyFont(
-        ttfFile: File,
+        fontFile: File,
         preset: LegacyPreset,
     ): LegacyFontInspection = withContext(Dispatchers.Default) {
         try {
-            val bytes = ttfFile.readBytes()
+            val bytes = fontFile.readBytes()
             val buf = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
             if (bytes.size < 12) {
                 return@withContext LegacyFontInspection(ok = false, error = "Invalid font file.")
@@ -57,12 +59,20 @@ object LegacyFontConverter {
             }
 
             val glyfRange = tables["glyf"]
-                ?: return@withContext LegacyFontInspection(
-                    ok = false,
-                    error = "Only TrueType (.ttf) outline fonts with a 'glyf' table can be converted directly.",
-                )
             val locaRange = tables["loca"]
-                ?: return@withContext LegacyFontInspection(ok = false, error = "Missing 'loca' table.")
+            val cffRange = tables["CFF "]
+            val isCffOtf = glyfRange == null && cffRange != null
+
+            if (glyfRange == null && cffRange == null) {
+                return@withContext LegacyFontInspection(
+                    ok = false,
+                    error = "Only .ttf (TrueType) or .otf (OpenType CFF) font files are supported.",
+                )
+            }
+            if (!isCffOtf && locaRange == null) {
+                return@withContext LegacyFontInspection(ok = false, error = "Missing 'loca' table.")
+            }
+
             val headRange = tables["head"]
                 ?: return@withContext LegacyFontInspection(ok = false, error = "Missing 'head' table.")
             val maxpRange = tables["maxp"]
@@ -90,17 +100,22 @@ object LegacyFontConverter {
                 val targetUni = map[normCp] ?: continue
                 if (targetUni == " " || !seenTargets.add(targetUni)) continue
 
-                val loops = extractTrueTypeGlyphLoops(
-                    buf = buf,
-                    glyfBase = glyfRange.first,
-                    locaBase = locaRange.first,
-                    indexToLocFormat = indexToLocFormat,
-                    numGlyphs = numGlyphs,
-                    gid = gid,
-                    scale = scaleTo1000,
-                    depth = 0,
-                )
-                if (loops.isEmpty()) continue
+                val loops = if (!isCffOtf && glyfRange != null && locaRange != null) {
+                    val extracted = extractTrueTypeGlyphLoops(
+                        buf = buf,
+                        glyfBase = glyfRange.first,
+                        locaBase = locaRange.first,
+                        indexToLocFormat = indexToLocFormat,
+                        numGlyphs = numGlyphs,
+                        gid = gid,
+                        scale = scaleTo1000,
+                        depth = 0,
+                    )
+                    if (extracted.isEmpty()) continue
+                    extracted
+                } else {
+                    emptyList()
+                }
 
                 val rawAdv = readAdvanceWidth(buf, hmtxRange, numberOfHMetrics, gid)
                 val adv = if (rawAdv > 0) (rawAdv * scaleTo1000).roundToInt() else 500
@@ -116,13 +131,14 @@ object LegacyFontConverter {
                 )
             }
 
-            val info = TtfInspector.inspect(ttfFile)
-            val fontName = info.fontName.ifBlank { ttfFile.nameWithoutExtension }
+            val info = TtfInspector.inspect(fontFile)
+            val fontName = info.fontName.ifBlank { fontFile.nameWithoutExtension }
 
             LegacyFontInspection(
                 ok = true,
                 fontName = fontName,
                 presetUsed = preset,
+                isCffOtf = isCffOtf,
                 totalCmapEntries = cmap.size,
                 mappedSlots = slots,
             )
@@ -131,11 +147,16 @@ object LegacyFontConverter {
         }
     }
 
-    suspend fun convertToUnicodeTtf(
+    suspend fun convertToUnicodeFont(
+        sourceFile: File?,
+        isCffOtf: Boolean,
         familyName: String,
         slots: List<LegacySlotMapping>,
-        outputTtfFile: File,
+        outputFontFile: File,
     ): CompileResult {
+        if (isCffOtf && sourceFile != null && sourceFile.exists()) {
+            return rebuildCffOtfWithUnicodeCmap(sourceFile, familyName, slots, outputFontFile)
+        }
         val inputs = slots.map { slot ->
             PrebuiltGlyphInput(
                 character = slot.targetUnicodeChar,
@@ -149,8 +170,226 @@ object LegacyFontConverter {
             fontScale = 1.0f,
             signTight = 26,
             prebuiltGlyphs = inputs,
-            outputTtfFile = outputTtfFile,
+            outputTtfFile = outputFontFile,
         )
+    }
+
+    suspend fun convertToUnicodeTtf(
+        familyName: String,
+        slots: List<LegacySlotMapping>,
+        outputTtfFile: File,
+    ): CompileResult = convertToUnicodeFont(
+        sourceFile = null,
+        isCffOtf = false,
+        familyName = familyName,
+        slots = slots,
+        outputFontFile = outputTtfFile,
+    )
+
+    /**
+     * Rebuilds an OpenType CFF (.otf) font with a Unicode Format-4 cmap table mapping
+     * legacy glyph IDs to their Unicode Malayalam codepoints while preserving CFF outlines.
+     */
+    private suspend fun rebuildCffOtfWithUnicodeCmap(
+        sourceOtf: File,
+        familyName: String,
+        slots: List<LegacySlotMapping>,
+        outputOtfFile: File,
+    ): CompileResult = withContext(Dispatchers.Default) {
+        try {
+            val src = sourceOtf.readBytes()
+            val buf = ByteBuffer.wrap(src).order(ByteOrder.BIG_ENDIAN)
+            if (src.size < 12) {
+                return@withContext CompileResult(ok = false, error = "Invalid .otf file.")
+            }
+            val sfntVersion = buf.getInt(0)
+            val numTables = buf.getShort(4).toInt() and 0xFFFF
+            val rawTables = linkedMapOf<String, ByteArray>()
+            for (i in 0 until numTables) {
+                val off = 12 + i * 16
+                if (off + 16 > src.size) break
+                val tag = String(src, off, 4, Charsets.US_ASCII)
+                val tOff = buf.getInt(off + 8)
+                val tLen = buf.getInt(off + 12)
+                if (tOff >= 0 && tLen >= 0 && tOff + tLen <= src.size) {
+                    rawTables[tag] = src.copyOfRange(tOff, tOff + tLen)
+                }
+            }
+
+            val singleMap = linkedMapOf<Int, Int>()
+            for (slot in slots) {
+                if (slot.targetUnicodeChar.codePointCount(0, slot.targetUnicodeChar.length) == 1) {
+                    val cp = slot.targetUnicodeChar.codePointAt(0)
+                    if (cp in 0..0xFFFF && !singleMap.containsKey(cp)) {
+                        singleMap[cp] = slot.glyphId
+                    }
+                }
+            }
+            singleMap.putIfAbsent(0x0020, 0)
+            singleMap.putIfAbsent(0x00A0, 0)
+
+            rawTables["cmap"] = buildFormat4CmapTable(singleMap)
+            rawTables["name"] = buildSimpleNameTable(familyName.ifBlank { "ConvertedUnicodeFont" })
+            rawTables.remove("DSIG")
+
+            val outBytes = assembleSfnt(sfntVersion, rawTables)
+            outputOtfFile.parentFile?.mkdirs()
+            outputOtfFile.writeBytes(outBytes)
+            CompileResult(
+                ok = true,
+                glyphCount = singleMap.size,
+                conjunctCount = slots.count { it.targetUnicodeChar.length > 1 },
+                ttfFile = outputOtfFile,
+            )
+        } catch (t: Throwable) {
+            CompileResult(ok = false, error = t.message ?: "Failed to convert .otf font.")
+        }
+    }
+
+    private fun buildFormat4CmapTable(cpToGid: Map<Int, Int>): ByteArray {
+        val sorted = cpToGid.keys.sorted()
+        val segStarts = mutableListOf<Int>()
+        val segEnds = mutableListOf<Int>()
+        val segGids = mutableListOf<MutableList<Int>>()
+
+        for (cp in sorted) {
+            val gid = cpToGid[cp] ?: 0
+            if (segEnds.isNotEmpty() && cp == segEnds.last() + 1) {
+                segEnds[segEnds.lastIndex] = cp
+                segGids.last().add(gid)
+            } else {
+                segStarts += cp
+                segEnds += cp
+                segGids += mutableListOf(gid)
+            }
+        }
+        segStarts += 0xFFFF
+        segEnds += 0xFFFF
+        segGids += mutableListOf(0)
+
+        val segCount = segStarts.size
+        val glyphIdArray = mutableListOf<Int>()
+        val idDeltas = IntArray(segCount)
+        val idRangeOffsets = IntArray(segCount)
+
+        for (i in 0 until segCount) {
+            if (segStarts[i] == 0xFFFF) {
+                idDeltas[i] = 1
+                idRangeOffsets[i] = 0
+                continue
+            }
+            val gids = segGids[i]
+            val sequential = gids.indices.all { k -> gids[k] == gids[0] + k }
+            if (sequential) {
+                idDeltas[i] = (gids[0] - segStarts[i]) and 0xFFFF
+                idRangeOffsets[i] = 0
+            } else {
+                idDeltas[i] = 0
+                idRangeOffsets[i] = (segCount - i) * 2 + glyphIdArray.size * 2
+                glyphIdArray.addAll(gids)
+            }
+        }
+
+        val subBaos = ByteArrayOutputStream()
+        val sub = DataOutputStream(subBaos)
+        val subLength = 16 + segCount * 8 + glyphIdArray.size * 2
+        val searchRange = Integer.highestOneBit(segCount) * 2
+        val entrySelector = Integer.numberOfTrailingZeros(Integer.highestOneBit(segCount))
+        val rangeShift = segCount * 2 - searchRange
+
+        sub.writeShort(4)
+        sub.writeShort(subLength)
+        sub.writeShort(0)
+        sub.writeShort(segCount * 2)
+        sub.writeShort(searchRange)
+        sub.writeShort(entrySelector)
+        sub.writeShort(rangeShift)
+        segEnds.forEach { sub.writeShort(it) }
+        sub.writeShort(0)
+        segStarts.forEach { sub.writeShort(it) }
+        idDeltas.forEach { sub.writeShort(it) }
+        idRangeOffsets.forEach { sub.writeShort(it) }
+        glyphIdArray.forEach { sub.writeShort(it) }
+        val subBytes = subBaos.toByteArray()
+
+        val baos = ByteArrayOutputStream()
+        val dos = DataOutputStream(baos)
+        dos.writeShort(0)
+        dos.writeShort(1)
+        dos.writeShort(3) // Windows
+        dos.writeShort(1) // Unicode BMP
+        dos.writeInt(12)
+        dos.write(subBytes)
+        return baos.toByteArray()
+    }
+
+    private fun buildSimpleNameTable(family: String): ByteArray {
+        val records = listOf(
+            1 to family,
+            2 to "Regular",
+            4 to family,
+            6 to family.replace(Regex("[^A-Za-z0-9]"), ""),
+        )
+        val strStream = ByteArrayOutputStream()
+        val entries = mutableListOf<Triple<Int, Int, Int>>()
+        for ((id, value) in records) {
+            val utf16 = value.toByteArray(Charsets.UTF_16BE)
+            entries += Triple(id, utf16.size, strStream.size())
+            strStream.write(utf16)
+        }
+        val baos = ByteArrayOutputStream()
+        val dos = DataOutputStream(baos)
+        dos.writeShort(0)
+        dos.writeShort(entries.size)
+        dos.writeShort(6 + entries.size * 12)
+        for ((id, len, off) in entries) {
+            dos.writeShort(3)
+            dos.writeShort(1)
+            dos.writeShort(0x0409)
+            dos.writeShort(id)
+            dos.writeShort(len)
+            dos.writeShort(off)
+        }
+        dos.write(strStream.toByteArray())
+        return baos.toByteArray()
+    }
+
+    private fun assembleSfnt(sfntVersion: Int, tables: Map<String, ByteArray>): ByteArray {
+        val sortedTags = tables.keys.sorted()
+        val numTables = sortedTags.size
+        val headerSize = 12 + numTables * 16
+        var offset = headerSize
+        val recordBaos = ByteArrayOutputStream()
+        val recDos = DataOutputStream(recordBaos)
+        val dataBaos = ByteArrayOutputStream()
+
+        for (tag in sortedTags) {
+            val raw = tables[tag]!!
+            val paddedLen = (raw.size + 3) and 3.inv()
+            recDos.write(tag.toByteArray(Charsets.US_ASCII).copyOf(4))
+            recDos.writeInt(0)
+            recDos.writeInt(offset)
+            recDos.writeInt(raw.size)
+            dataBaos.write(raw)
+            repeat(paddedLen - raw.size) { dataBaos.write(0) }
+            offset += paddedLen
+        }
+
+        val pow2 = Integer.highestOneBit(numTables)
+        val searchRange = pow2 * 16
+        val entrySelector = Integer.numberOfTrailingZeros(pow2)
+        val rangeShift = numTables * 16 - searchRange
+
+        val out = ByteArrayOutputStream()
+        val dos = DataOutputStream(out)
+        dos.writeInt(sfntVersion)
+        dos.writeShort(numTables)
+        dos.writeShort(searchRange)
+        dos.writeShort(entrySelector)
+        dos.writeShort(rangeShift)
+        dos.write(recordBaos.toByteArray())
+        dos.write(dataBaos.toByteArray())
+        return out.toByteArray()
     }
 
     /**
@@ -222,6 +461,7 @@ object LegacyFontConverter {
         val numTables = buf.getShort(base + 2).toInt() and 0xFFFF
         var bestSub = -1
         var bestFormat = -1
+        var bestScore = -1
 
         for (i in 0 until numTables) {
             val rec = base + 4 + i * 8
@@ -231,14 +471,20 @@ object LegacyFontConverter {
             val subOff = base + buf.getInt(rec + 4)
             if (subOff < base || subOff + 4 > buf.limit()) continue
             val fmt = buf.getShort(subOff).toInt() and 0xFFFF
-            if (fmt == 4 && (platformId == 3 || platformId == 0)) {
-                if (bestFormat != 4 || (platformId == 3 && encodingId == 1)) {
-                    bestSub = subOff; bestFormat = 4
-                }
-            } else if (fmt == 0 && bestSub == -1) {
-                bestSub = subOff; bestFormat = 0
-            } else if (fmt == 6 && bestSub == -1) {
-                bestSub = subOff; bestFormat = 6
+            val score = when {
+                fmt == 4 && platformId == 3 && encodingId == 1 -> 100
+                fmt == 4 && platformId == 3 && encodingId == 0 -> 95 // Windows Symbol
+                fmt == 4 && (platformId == 3 || platformId == 0) -> 90
+                fmt == 6 && platformId == 1 -> 60
+                fmt == 0 && platformId == 1 -> 50
+                fmt == 0 -> 40
+                fmt == 6 -> 35
+                else -> -1
+            }
+            if (score > bestScore) {
+                bestScore = score
+                bestSub = subOff
+                bestFormat = fmt
             }
         }
 

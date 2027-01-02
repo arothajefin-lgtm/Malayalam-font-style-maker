@@ -83,7 +83,7 @@ fun ConverterScreen(
     onLoadLegacyTtfUri: (Uri) -> Unit,
     onConvertedFontNameChange: (String) -> Unit,
     onConvertedPreviewTextChange: (String) -> Unit,
-    onExportConvertedTtfUri: (Uri) -> Unit,
+    onExportConvertedFontUri: (Uri, String) -> Unit,
     onImportConvertedToStudio: () -> Unit,
     onLegacyInputTextChange: (String) -> Unit,
     onToggleDirection: () -> Unit,
@@ -103,7 +103,13 @@ fun ConverterScreen(
     val saveUnicodeTtfLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("font/ttf"),
     ) { uri ->
-        if (uri != null) onExportConvertedTtfUri(uri)
+        if (uri != null) onExportConvertedFontUri(uri, "ttf")
+    }
+
+    val saveUnicodeOtfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("font/otf"),
+    ) { uri ->
+        if (uri != null) onExportConvertedFontUri(uri, "otf")
     }
 
     val saveTextLauncher = rememberLauncherForActivityResult(
@@ -196,13 +202,13 @@ fun ConverterScreen(
                             modifier = Modifier.size(20.dp),
                         )
                         Text(
-                            text = "1. Legacy .ttf ഫോണ്ട് → Unicode .ttf",
+                            text = "1. Legacy ഫോണ്ട് → Unicode (.ttf / .otf)",
                             style = MaterialTheme.typography.titleSmall,
                         )
                     }
 
                     Text(
-                        text = "പഴയ ML-TT / FML ASCII .ttf ഫയൽ തിരഞ്ഞെടുത്ത് Unicode മലയാളം .ttf ആക്കി ഡൗൺലോഡ് ചെയ്യാം.",
+                        text = "പഴയ ML-TT / FML ASCII (.ttf അല്ലെങ്കിൽ .otf) ഫയൽ തിരഞ്ഞെടുത്ത് Unicode മലയാളം .ttf / .otf ആക്കി ഡൗൺലോഡ് ചെയ്യാം.",
                         color = TextMuted,
                         style = MaterialTheme.typography.bodySmall,
                     )
@@ -212,6 +218,9 @@ fun ConverterScreen(
                             openLegacyTtfLauncher.launch(
                                 arrayOf(
                                     "font/ttf",
+                                    "font/otf",
+                                    "application/font-sfnt",
+                                    "application/vnd.ms-opentype",
                                     "application/x-font-ttf",
                                     "application/octet-stream",
                                     "*/*",
@@ -233,7 +242,7 @@ fun ConverterScreen(
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = if (state.legacySourceName.isBlank()) {
-                                "Legacy ASCII .ttf തിരഞ്ഞെടുക്കുക"
+                                "Legacy ASCII .ttf / .otf തിരഞ്ഞെടുക്കുക"
                             } else {
                                 "മാറ്റുക: ${state.legacySourceName}"
                             },
@@ -318,76 +327,114 @@ fun ConverterScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Button(
-                                onClick = {
-                                    val clean = state.convertedFontName.trim().ifEmpty { "ConvertedUnicodeFont" }
-                                    saveUnicodeTtfLauncher.launch("$clean.ttf")
-                                },
-                                enabled = state.convertedTtfFile != null,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = ElectricCyan,
-                                    contentColor = ElectricCyanDark,
-                                ),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .weight(1.4f)
-                                    .height(50.dp)
-                                    .testTag("download_converted_ttf_button"),
-                            ) {
-                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Download .ttf", fontWeight = FontWeight.ExtraBold)
-                            }
-
+                        if (!state.legacyIsCffOtf && state.legacySlots.any { it.loops.isNotEmpty() }) {
                             OutlinedButton(
-                                onClick = {
-                                    val file = state.convertedTtfFile ?: return@OutlinedButton
-                                    val uri = FileProvider.getUriForFile(
-                                        context,
-                                        "${context.packageName}.fileprovider",
-                                        file,
-                                    )
-                                    val intent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "font/ttf"
-                                        putExtra(Intent.EXTRA_STREAM, uri)
-                                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    context.startActivity(Intent.createChooser(intent, "Share ${file.name}"))
-                                },
-                                enabled = state.convertedTtfFile != null,
+                                onClick = onImportConvertedToStudio,
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = EmeraldDark,
+                                    contentColor = EmeraldSoft,
+                                ),
+                                border = BorderStroke(1.dp, EmeraldGreen),
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, StudioBorder),
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .height(50.dp),
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("import_legacy_to_studio_button"),
                             ) {
-                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Share")
+                                Text("Draw Studio-യിലേക്ക് Import ചെയ്ത് തിരുത്തുക", fontWeight = FontWeight.Bold)
                             }
                         }
+                    }
 
-                        OutlinedButton(
-                            onClick = onImportConvertedToStudio,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = EmeraldDark,
-                                contentColor = EmeraldSoft,
+                    // Always-visible Font Download & Share controls (.ttf and .otf)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Button(
+                            onClick = {
+                                val clean = state.convertedFontName.trim().ifEmpty { "ConvertedUnicodeFont" }
+                                saveUnicodeTtfLauncher.launch("$clean.ttf")
+                            },
+                            enabled = state.legacySlots.isNotEmpty() && !state.isConvertingFont,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ElectricCyan,
+                                contentColor = ElectricCyanDark,
                             ),
-                            border = BorderStroke(1.dp, EmeraldGreen),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("import_legacy_to_studio_button"),
+                                .weight(1f)
+                                .height(50.dp)
+                                .testTag("download_converted_ttf_button"),
                         ) {
-                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Draw Studio-യിലേക്ക് Import ചെയ്ത് തിരുത്തുക", fontWeight = FontWeight.Bold)
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Download .ttf", fontWeight = FontWeight.ExtraBold)
                         }
+
+                        Button(
+                            onClick = {
+                                val clean = state.convertedFontName.trim().ifEmpty { "ConvertedUnicodeFont" }
+                                saveUnicodeOtfLauncher.launch("$clean.otf")
+                            },
+                            enabled = state.legacySlots.isNotEmpty() && !state.isConvertingFont,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = ElectricCyanContainer,
+                                contentColor = ElectricCyanLight,
+                            ),
+                            border = BorderStroke(1.dp, ElectricCyan),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                                .testTag("download_converted_otf_button"),
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Download .otf", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (state.convertedTtfFile != null) {
+                        OutlinedButton(
+                            onClick = {
+                                val file = state.convertedTtfFile ?: return@OutlinedButton
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    file,
+                                )
+                                val mime = if (file.name.endsWith(".otf", ignoreCase = true)) "font/otf" else "font/ttf"
+                                val intent = Intent(Intent.ACTION_SEND).apply {
+                                    type = mime
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(intent, "Share ${file.name}"))
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, StudioBorder),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Share Converted Font (${state.convertedTtfFile.name})")
+                        }
+                    }
+
+                    if (!state.converterToast.isNullOrBlank()) {
+                        HorizontalDivider(color = StudioBorder)
+                        Text(
+                            text = state.converterToast,
+                            color = EmeraldSoft,
+                            style = MaterialTheme.typography.bodySmall,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
@@ -512,19 +559,8 @@ fun ConverterScreen(
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Download .txt", fontWeight = FontWeight.Bold)
+                            Text("Save Text (.txt)", fontWeight = FontWeight.Bold)
                         }
-                    }
-
-                    if (!state.converterToast.isNullOrBlank()) {
-                        HorizontalDivider(color = StudioBorder)
-                        Text(
-                            text = state.converterToast,
-                            color = EmeraldSoft,
-                            style = MaterialTheme.typography.bodySmall,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
                     }
                 }
             }

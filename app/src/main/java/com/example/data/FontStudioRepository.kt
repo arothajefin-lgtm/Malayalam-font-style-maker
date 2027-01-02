@@ -148,20 +148,27 @@ class FontStudioRepository(private val context: Context) {
     suspend fun convertLegacySlotsToUnicodeTtf(
         familyName: String,
         slots: List<LegacySlotMapping>,
+        isCffOtf: Boolean = false,
+        extension: String = "ttf",
     ): CompileResult = withContext(Dispatchers.IO) {
         val cleanName = familyName.trim().ifEmpty { "ConvertedUnicodeFont" }
         val safeFileName = cleanName.replace(Regex("[^A-Za-z0-9_\\-]"), "_")
-        val outFile = File(buildDir, "${safeFileName}_Unicode.ttf")
-        LegacyFontConverter.convertToUnicodeTtf(
+        val ext = if (extension.equals("otf", ignoreCase = true)) "otf" else "ttf"
+        val outFile = File(buildDir, "${safeFileName}_Unicode.$ext")
+        val sourceFile = File(buildDir, "legacy_source.ttf")
+        LegacyFontConverter.convertToUnicodeFont(
+            sourceFile = sourceFile,
+            isCffOtf = isCffOtf,
             familyName = cleanName,
             slots = slots,
-            outputTtfFile = outFile,
+            outputFontFile = outFile,
         )
     }
 
     suspend fun importLegacySlotsIntoStudio(slots: List<LegacySlotMapping>): Int = withContext(Dispatchers.IO) {
         var count = 0
         for (slot in slots) {
+            if (slot.loops.isEmpty()) continue
             val bmp = LegacyFontConverter.renderLoopsToStudioBitmap(slot.loops)
             val saved = saveGlyphBitmap(
                 ch = slot.targetUnicodeChar,

@@ -350,7 +350,7 @@ private fun StudioScreenContent(
             onLoadLegacyTtfUri = viewModel::loadLegacyFontUri,
             onConvertedFontNameChange = viewModel::updateConvertedFontName,
             onConvertedPreviewTextChange = viewModel::updateConvertedPreviewText,
-            onExportConvertedTtfUri = viewModel::exportConvertedTtfToUri,
+            onExportConvertedFontUri = viewModel::exportConvertedFontToUri,
             onImportConvertedToStudio = viewModel::importConvertedGlyphsToStudio,
             onLegacyInputTextChange = viewModel::updateLegacyInputText,
             onToggleDirection = viewModel::toggleConverterDirection,

@@ -96,10 +96,12 @@ class TtfRoundTripTest {
 
         assertEquals("adbmjw", LegacyMalayalamMaps.convertUnicodeToLegacyText("മലയാളം", LegacyPreset.ML_TT))
         assertEquals("tIm", LegacyMalayalamMaps.convertUnicodeToLegacyText("കോ", LegacyPreset.ML_TT))
+        assertEquals('a'.code, LegacyMalayalamMaps.normalizeLegacyCodePoint(0xF061))
+        assertEquals('I'.code, LegacyMalayalamMaps.normalizeLegacyCodePoint(0xF049))
     }
 
     @Test
-    fun legacyTtfConvertsToUnicodeTtf() = runTest {
+    fun legacyTtfConvertsToUnicodeTtfAndOtf() = runTest {
         val tempDir = kotlin.io.path.createTempDirectory("lipi_legacy_test").toFile()
         try {
             val squareLoop = listOf(
@@ -110,6 +112,7 @@ class TtfRoundTripTest {
             )
             val legacyTtf = File(tempDir, "MLTT_Mock.ttf")
             val unicodeTtf = File(tempDir, "Unicode_Out.ttf")
+            val unicodeOtf = File(tempDir, "Unicode_Out.otf")
 
             val legacyBuild = TtfCompiler.compileFromPrebuiltGlyphs(
                 familyName = "MLTT-Karthika-Mock",
@@ -127,13 +130,25 @@ class TtfRoundTripTest {
             assertTrue("Inspection should succeed: ${inspection.error}", inspection.ok)
             assertEquals(9, inspection.mappedSlots.size)
 
-            val conversion = LegacyFontConverter.convertToUnicodeTtf(
+            val conversionTtf = LegacyFontConverter.convertToUnicodeFont(
+                sourceFile = legacyTtf,
+                isCffOtf = inspection.isCffOtf,
                 familyName = "ConvertedUnicodeTest",
                 slots = inspection.mappedSlots,
-                outputTtfFile = unicodeTtf,
+                outputFontFile = unicodeTtf,
             )
-            assertTrue("Conversion should succeed: ${conversion.error}", conversion.ok)
-            assertEquals(9, conversion.glyphCount)
+            assertTrue("TTF Conversion should succeed: ${conversionTtf.error}", conversionTtf.ok)
+            assertEquals(9, conversionTtf.glyphCount)
+
+            val conversionOtf = LegacyFontConverter.convertToUnicodeFont(
+                sourceFile = legacyTtf,
+                isCffOtf = inspection.isCffOtf,
+                familyName = "ConvertedUnicodeTestOtf",
+                slots = inspection.mappedSlots,
+                outputFontFile = unicodeOtf,
+            )
+            assertTrue("OTF Conversion should succeed: ${conversionOtf.error}", conversionOtf.ok)
+            assertTrue(unicodeOtf.exists() && unicodeOtf.length() > 500)
 
             val inspectedUnicode = TtfInspector.inspect(unicodeTtf)
             assertTrue("Unicode inspect should succeed", inspectedUnicode.ok)

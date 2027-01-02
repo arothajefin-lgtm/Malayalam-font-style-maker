@@ -103,6 +103,12 @@ fun ExportPreviewScreen(
         if (uri != null) onExportToUri(uri)
     }
 
+    val createOtfLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("font/otf"),
+    ) { uri ->
+        if (uri != null) onExportToUri(uri)
+    }
+
     val saveApkLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/vnd.android.package-archive"),
     ) { uri ->
@@ -310,42 +316,60 @@ fun ExportPreviewScreen(
                         ),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
-                            .weight(1.4f)
+                            .weight(1f)
                             .height(52.dp)
                             .testTag("download_ttf_button"),
                     ) {
-                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(6.dp))
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
                         Text("Download .ttf", fontWeight = FontWeight.ExtraBold)
                     }
 
                     OutlinedButton(
                         onClick = {
-                            val file = state.compiledTtfFile ?: return@OutlinedButton
-                            val uri = FileProvider.getUriForFile(
-                                context,
-                                "${context.packageName}.fileprovider",
-                                file,
-                            )
-                            val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                                type = "font/ttf"
-                                putExtra(Intent.EXTRA_STREAM, uri)
-                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            }
-                            context.startActivity(Intent.createChooser(sendIntent, "Share ${file.name}"))
+                            val clean = state.fontName.trim().ifEmpty { "MyMalayalamFont" }
+                            createOtfLauncher.launch("$clean.otf")
                         },
-                        enabled = state.compiledTtfFile != null && state.compiledTtfFile.exists(),
+                        enabled = state.savedChars.isNotEmpty(),
                         shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, StudioBorder),
+                        border = BorderStroke(1.dp, ElectricCyan),
                         modifier = Modifier
                             .weight(1f)
                             .height(52.dp)
-                            .testTag("share_ttf_button"),
+                            .testTag("download_otf_button"),
                     ) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Share")
+                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Download .otf", fontWeight = FontWeight.Bold)
                     }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        val file = state.compiledTtfFile ?: return@OutlinedButton
+                        val uri = FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            file,
+                        )
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "font/ttf"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(sendIntent, "Share ${file.name}"))
+                    },
+                    enabled = state.compiledTtfFile != null && state.compiledTtfFile.exists(),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, StudioBorder),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("share_ttf_button"),
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Share Font")
                 }
 
                 if (!state.toastMessage.isNullOrBlank()) {
