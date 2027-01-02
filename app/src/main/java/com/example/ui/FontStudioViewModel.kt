@@ -84,16 +84,18 @@ data class StudioUiState(
     val showResetConfirm: Boolean = false,
     // ASCII / Legacy -> Unicode Converter State
     val converterPreset: LegacyPreset = LegacyPreset.ML_TT,
+    val customJsonMap: Map<Int, String>? = null,
+    val customMapName: String? = null,
     val legacySourceName: String = "",
     val legacyIsCffOtf: Boolean = false,
     val legacySlots: List<LegacySlotMapping> = emptyList(),
     val convertedFontName: String = "ConvertedUnicodeFont",
     val convertedTtfFile: File? = null,
     val convertedTypeface: Typeface? = null,
-    val convertedPreviewText: String = "മലയാളം യൂണികോഡ് ഫോണ്ട് കാക്ക എക്സ്പോ ABC 123",
+    val convertedPreviewText: String = "മലയാളം യൂണികോഡ് ഫോണ്ട് കാക്ക കൈ ഈ ഊ ഐ ഓ ഔ ABC 123",
     val converterFontStatus: String = "പഴയ ASCII / ML-TT / FML (.ttf അല്ലെങ്കിൽ .otf) ഫയൽ തിരഞ്ഞെടുക്കുക.",
     val isConvertingFont: Boolean = false,
-    val legacyInputText: String = "adbmjw",
+    val legacyInputText: String = "aebmfw",
     val convertedUnicodeText: String = "മലയാളം",
     val reverseAsciiMode: Boolean = false,
     val converterToast: String? = null,
@@ -629,15 +631,20 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
     fun setConverterPreset(preset: LegacyPreset) {
         _uiState.update { state ->
             val converted = if (state.reverseAsciiMode) {
-                LegacyMalayalamMaps.convertUnicodeToLegacyText(state.legacyInputText, preset)
+                LegacyMalayalamMaps.convertUnicodeToLegacyText(state.legacyInputText, preset, null)
             } else {
-                LegacyMalayalamMaps.convertLegacyTextToUnicode(state.legacyInputText, preset)
+                LegacyMalayalamMaps.convertLegacyTextToUnicode(state.legacyInputText, preset, null)
             }
-            state.copy(converterPreset = preset, convertedUnicodeText = converted)
+            state.copy(
+                converterPreset = preset,
+                customJsonMap = null,
+                customMapName = null,
+                convertedUnicodeText = converted,
+            )
         }
         if (_uiState.value.legacySlots.isNotEmpty()) {
             viewModelScope.launch {
-                val inspection = repository.reinspectCachedLegacyFont(preset)
+                val inspection = repository.reinspectCachedLegacyFont(preset, customMap = null)
                 if (inspection.ok) {
                     applyLegacyInspection(inspection)
                 }
@@ -645,8 +652,60 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
         }
     }
 
+    fun loadCustomJsonMapUri(uri: Uri) {
+        viewModelScope.launch {
+            val raw = repository.readTextFromUri(uri)
+            if (raw.isNullOrBlank()) {
+                _uiState.update { it.copy(converterToast = "JSON മാപ്പ് ഫയൽ വായിക്കാൻ സാധിച്ചില്ല.") }
+                return@launch
+            }
+            val parsed = try {
+                LegacyMalayalamMaps.parseCustomJsonMap(raw)
+            } catch (_: Throwable) {
+                emptyMap()
+            }
+            if (parsed.isEmpty()) {
+                _uiState.update { it.copy(converterToast = "സാധുവായ JSON മാപ്പിംഗ് കണ്ടെത്താനായില്ല.") }
+                return@launch
+            }
+            val fileName = repository.queryDisplayName(uri) ?: "custom_map.json"
+            _uiState.update { state ->
+                val converted = if (state.reverseAsciiMode) {
+                    LegacyMalayalamMaps.convertUnicodeToLegacyText(state.legacyInputText, state.converterPreset, parsed)
+                } else {
+                    LegacyMalayalamMaps.convertLegacyTextToUnicode(state.legacyInputText, state.converterPreset, parsed)
+                }
+                state.copy(
+                    customJsonMap = parsed,
+                    customMapName = fileName,
+                    convertedUnicodeText = converted,
+                    converterToast = "'$fileName' (${parsed.size} entries) ലോഡ് ചെയ്തു!",
+                )
+            }
+            if (_uiState.value.legacySlots.isNotEmpty()) {
+                val inspection = repository.reinspectCachedLegacyFont(_uiState.value.converterPreset, customMap = parsed)
+                if (inspection.ok) {
+                    applyLegacyInspection(inspection)
+                }
+            }
+        }
+    }
+
+    fun exportMappingJsonToUri(uri: Uri) {
+        viewModelScope.launch {
+            val state = _uiState.value
+            val activeMap = state.customJsonMap ?: LegacyMalayalamMaps.mapForPreset(state.converterPreset)
+            val json = LegacyMalayalamMaps.exportMapToJson(activeMap)
+            val ok = repository.saveTextToUri(json, uri)
+            _uiState.update {
+                it.copy(converterToast = if (ok) "മാപ്പിംഗ് JSON സേവ് ചെയ്തു!" else "സേവ് പരാജയപ്പെട്ടു.")
+            }
+        }
+    }
+
     fun loadLegacyFontUri(uri: Uri) {
         viewModelScope.launch {
+            val activeCustom = _uiState.value.customJsonMap
             _uiState.update {
                 it.copy(
                     isConvertingFont = true,
@@ -654,7 +713,12 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
                     converterToast = null,
                 )
             }
-            val inspection = repository.inspectLegacyFontUri(uri, _uiState.value.converterPreset)
+            val inspection = repository.inspectLegacyFontUri(
+                uri = uri,
+                preset = _uiState.value.converterPreset,
+                customMap = activeCustom,
+                autoDetectPreset = (activeCustom == null),
+            )
             if (!inspection.ok) {
                 _uiState.update {
                     it.copy(
@@ -672,6 +736,7 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
         val outName = "${inspection.fontName.ifBlank { "Converted" }}Unicode"
         _uiState.update {
             it.copy(
+                converterPreset = if (it.customJsonMap == null) inspection.presetUsed else it.converterPreset,
                 legacySourceName = inspection.fontName,
                 legacyIsCffOtf = inspection.isCffOtf,
                 legacySlots = inspection.mappedSlots,
@@ -685,17 +750,18 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
                     isConvertingFont = false,
                     convertedTtfFile = null,
                     convertedTypeface = null,
-                    converterFontStatus = "ML-TT/FML ASCII ഗ്ലിഫുകൾ കണ്ടെത്താനായില്ല. മറ്റൊരു Preset ശ്രമിക്കുക.",
+                    converterFontStatus = "ML-TT/FML ASCII ഗ്ലിഫുകൾ കണ്ടെത്താനായില്ല. മറ്റൊരു Preset അല്ലെങ്കിൽ JSON Map ശ്രമിക്കുക.",
                 )
             }
             return
         }
-        val defaultExt = if (inspection.isCffOtf) "otf" else "ttf"
+        val hasLoops = inspection.mappedSlots.any { it.loops.isNotEmpty() }
+        val previewExt = if (inspection.isCffOtf && !hasLoops) "otf" else "ttf"
         val res = repository.convertLegacySlotsToUnicodeTtf(
             familyName = outName,
             slots = inspection.mappedSlots,
             isCffOtf = inspection.isCffOtf,
-            extension = defaultExt,
+            extension = previewExt,
         )
         if (!res.ok || res.ttfFile == null) {
             _uiState.update {
@@ -713,13 +779,14 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
                 null
             }
         }
+        val modeNote = _uiState.value.customMapName ?: inspection.presetUsed.name
         _uiState.update {
             it.copy(
                 isConvertingFont = false,
                 convertedTtfFile = res.ttfFile,
                 convertedTypeface = tf,
-                converterFontStatus = "തയ്യാർ! '${inspection.fontName}' → Unicode (${res.glyphCount} glyphs, ${res.conjunctCount} conjuncts)",
-                converterToast = "Unicode .$defaultExt വിജയകരമായി നിർമ്മിച്ചു! താഴെ Download അമർത്തുക.",
+                converterFontStatus = "തയ്യാർ! '${inspection.fontName}' [$modeNote] → Unicode (${res.glyphCount} glyphs, ${res.conjunctCount} conjuncts)",
+                converterToast = "Unicode .$previewExt വിജയകരമായി നിർമ്മിച്ചു! .ttf / .otf ആയി ഡൗൺലോഡ് ചെയ്യാം.",
             )
         }
     }
@@ -784,9 +851,9 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
     fun updateLegacyInputText(text: String) {
         _uiState.update { state ->
             val out = if (state.reverseAsciiMode) {
-                LegacyMalayalamMaps.convertUnicodeToLegacyText(text, state.converterPreset)
+                LegacyMalayalamMaps.convertUnicodeToLegacyText(text, state.converterPreset, state.customJsonMap)
             } else {
-                LegacyMalayalamMaps.convertLegacyTextToUnicode(text, state.converterPreset)
+                LegacyMalayalamMaps.convertLegacyTextToUnicode(text, state.converterPreset, state.customJsonMap)
             }
             state.copy(legacyInputText = text, convertedUnicodeText = out)
         }
@@ -797,9 +864,9 @@ class FontStudioViewModel(application: Application) : AndroidViewModel(applicati
             val nextReverse = !state.reverseAsciiMode
             val newInput = state.convertedUnicodeText
             val newOutput = if (nextReverse) {
-                LegacyMalayalamMaps.convertUnicodeToLegacyText(newInput, state.converterPreset)
+                LegacyMalayalamMaps.convertUnicodeToLegacyText(newInput, state.converterPreset, state.customJsonMap)
             } else {
-                LegacyMalayalamMaps.convertLegacyTextToUnicode(newInput, state.converterPreset)
+                LegacyMalayalamMaps.convertLegacyTextToUnicode(newInput, state.converterPreset, state.customJsonMap)
             }
             state.copy(
                 reverseAsciiMode = nextReverse,

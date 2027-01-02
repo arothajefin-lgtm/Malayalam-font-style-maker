@@ -8,6 +8,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -274,11 +276,12 @@ fun ExportPreviewScreen(
                                 onClick = onApplyAvgSize,
                                 shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.dp, StudioBorder),
-                                modifier = Modifier.height(48.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
                             ) {
                                 Icon(Icons.Default.Straighten, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
-                                Text("Avg Size", style = MaterialTheme.typography.bodySmall)
+                                Text("Avg Size", style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false)
                             }
                         }
                     }
@@ -315,14 +318,22 @@ fun ExportPreviewScreen(
                             contentColor = ElectricCyanDark,
                         ),
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(52.dp)
+                            .heightIn(min = 52.dp)
                             .testTag("download_ttf_button"),
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Download .ttf", fontWeight = FontWeight.ExtraBold)
+                        Text(
+                            text = "Download .ttf",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
 
                     OutlinedButton(
@@ -333,14 +344,22 @@ fun ExportPreviewScreen(
                         enabled = state.savedChars.isNotEmpty(),
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, ElectricCyan),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                         modifier = Modifier
                             .weight(1f)
-                            .height(52.dp)
+                            .heightIn(min = 52.dp)
                             .testTag("download_otf_button"),
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Download .otf", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Download .otf",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
 
@@ -465,9 +484,10 @@ fun ExportPreviewScreen(
                                 enabled = !state.isCheckingUpdate && state.apkDownloadProgress == null,
                                 shape = RoundedCornerShape(12.dp),
                                 border = BorderStroke(1.dp, ElectricCyan),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("check_updates_button"),
                             ) {
                                 if (state.isCheckingUpdate) {
@@ -480,7 +500,7 @@ fun ExportPreviewScreen(
                                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                                 }
                                 Spacer(Modifier.width(6.dp))
-                                Text("Check Updates")
+                                Text("Check Updates", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                             }
 
                             if (state.availableUpdate != null) {
@@ -491,14 +511,21 @@ fun ExportPreviewScreen(
                                         contentColor = ElectricCyanDark,
                                     ),
                                     shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(48.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("open_update_dialog_button"),
                                 ) {
                                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Update ${state.availableUpdate.tagName}", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = "Update ${state.availableUpdate.tagName}",
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             } else if (releaseForDownload?.apkDownloadUrl != null) {
                                 OutlinedButton(
@@ -508,14 +535,20 @@ fun ExportPreviewScreen(
                                     enabled = state.apkDownloadProgress == null,
                                     shape = RoundedCornerShape(12.dp),
                                     border = BorderStroke(1.dp, StudioBorder),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(48.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("save_latest_apk_button"),
                                 ) {
                                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Save ${releaseForDownload.tagName}")
+                                    Text(
+                                        text = "Save ${releaseForDownload.tagName}",
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }

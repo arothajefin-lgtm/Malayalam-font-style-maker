@@ -9,6 +9,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
@@ -80,6 +82,8 @@ import com.example.ui.theme.TextMuted
 fun ConverterScreen(
     state: StudioUiState,
     onSelectPreset: (LegacyPreset) -> Unit,
+    onLoadCustomMapUri: (Uri) -> Unit,
+    onExportMapJsonUri: (Uri) -> Unit,
     onLoadLegacyTtfUri: (Uri) -> Unit,
     onConvertedFontNameChange: (String) -> Unit,
     onConvertedPreviewTextChange: (String) -> Unit,
@@ -118,6 +122,18 @@ fun ConverterScreen(
         if (uri != null) onExportConvertedTextUri(uri)
     }
 
+    val openJsonMapLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) onLoadCustomMapUri(uri)
+    }
+
+    val saveJsonMapLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) onExportMapJsonUri(uri)
+    }
+
     val convertedFontFamily = remember(state.convertedTypeface) {
         state.convertedTypeface?.let { FontFamily(it) } ?: NotoMalayalamFamily
     }
@@ -153,7 +169,7 @@ fun ConverterScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         LegacyPreset.entries.forEach { preset ->
-                            val selected = state.converterPreset == preset
+                            val selected = state.customJsonMap == null && state.converterPreset == preset
                             Surface(
                                 onClick = { onSelectPreset(preset) },
                                 shape = RoundedCornerShape(12.dp),
@@ -176,6 +192,58 @@ fun ConverterScreen(
                                     )
                                 }
                             }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { openJsonMapLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                if (state.customJsonMap != null) ElectricCyan else StudioBorder,
+                            ),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("load_json_map_button"),
+                        ) {
+                            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = state.customMapName ?: "Load Map (.json)",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                val fileName = if (state.converterPreset == LegacyPreset.FML) "fml_map.json" else "mltt_map.json"
+                                saveJsonMapLauncher.launch(fileName)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, StudioBorder),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("export_json_map_button"),
+                        ) {
+                            Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Export Map (.json)",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }
@@ -233,9 +301,10 @@ fun ConverterScreen(
                         ),
                         border = BorderStroke(1.dp, ElectricCyan),
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp)
+                            .heightIn(min = 50.dp)
                             .testTag("pick_legacy_ttf_button"),
                     ) {
                         Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -247,6 +316,8 @@ fun ConverterScreen(
                                 "മാറ്റുക: ${state.legacySourceName}"
                             },
                             fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
 
@@ -282,13 +353,26 @@ fun ConverterScreen(
                                     color = StudioSurfaceDeep,
                                     border = BorderStroke(1.dp, StudioBorder),
                                 ) {
-                                    Text(
-                                        text = "${slot.legacyLabel} → ${slot.targetUnicodeChar}",
-                                        fontFamily = NotoMalayalamFamily,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = ElectricCyanLight,
+                                    Row(
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-                                    )
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Text(
+                                            text = "${slot.legacyLabel} → ${slot.targetUnicodeChar}",
+                                            fontFamily = NotoMalayalamFamily,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = ElectricCyanLight,
+                                        )
+                                        if (state.convertedTypeface != null) {
+                                            Text(
+                                                text = slot.targetUnicodeChar,
+                                                fontFamily = convertedFontFamily,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -327,7 +411,7 @@ fun ConverterScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
 
-                        if (!state.legacyIsCffOtf && state.legacySlots.any { it.loops.isNotEmpty() }) {
+                        if (state.legacySlots.any { it.loops.isNotEmpty() }) {
                             OutlinedButton(
                                 onClick = onImportConvertedToStudio,
                                 colors = ButtonDefaults.outlinedButtonColors(
@@ -336,14 +420,20 @@ fun ConverterScreen(
                                 ),
                                 border = BorderStroke(1.dp, EmeraldGreen),
                                 shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("import_legacy_to_studio_button"),
                             ) {
                                 Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("Draw Studio-യിലേക്ക് Import ചെയ്ത് തിരുത്തുക", fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "Draw Studio-യിലേക്ക് Import ചെയ്ത് തിരുത്തുക",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                     }
@@ -364,14 +454,22 @@ fun ConverterScreen(
                                 contentColor = ElectricCyanDark,
                             ),
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(50.dp)
+                                .heightIn(min = 50.dp)
                                 .testTag("download_converted_ttf_button"),
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Download .ttf", fontWeight = FontWeight.ExtraBold)
+                            Text(
+                                text = "Download .ttf",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
 
                         Button(
@@ -386,14 +484,22 @@ fun ConverterScreen(
                             ),
                             border = BorderStroke(1.dp, ElectricCyan),
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(50.dp)
+                                .heightIn(min = 50.dp)
                                 .testTag("download_converted_otf_button"),
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("Download .otf", fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Download .otf",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
 
@@ -416,13 +522,18 @@ fun ConverterScreen(
                             },
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, StudioBorder),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp),
+                                .heightIn(min = 48.dp),
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Share Converted Font (${state.convertedTtfFile.name})")
+                            Text(
+                                text = "Share Converted Font (${state.convertedTtfFile.name})",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
 
@@ -451,7 +562,7 @@ fun ConverterScreen(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
@@ -461,16 +572,25 @@ fun ConverterScreen(
                                 "2. ASCII (ML-TT/FML) → Unicode"
                             },
                             style = MaterialTheme.typography.titleSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
                         OutlinedButton(
                             onClick = onToggleDirection,
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, StudioBorder),
-                            modifier = Modifier.height(48.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.heightIn(min = 48.dp),
                         ) {
                             Icon(Icons.Default.SwapVert, contentDescription = "Swap direction", modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("തിരിക്കുക", style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                text = "തിരിക്കുക",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                     }
 
@@ -482,7 +602,7 @@ fun ConverterScreen(
                         },
                         label = {
                             Text(
-                                if (state.reverseAsciiMode) "യൂണികോഡ് മലയാളം നൽകുക" else "ASCII / ML-TT ടെക്സ്റ്റ് നൽകുക (ഉദാ: adbmjw)",
+                                if (state.reverseAsciiMode) "യൂണികോഡ് മലയാളം നൽകുക" else "ASCII / ML-TT ടെക്സ്റ്റ് നൽകുക (ഉദാ: aebmfw)",
                             )
                         },
                         textStyle = TextStyle(
@@ -532,14 +652,20 @@ fun ConverterScreen(
                             },
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, StudioBorder),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("copy_converted_text_button"),
                         ) {
                             Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (copiedNotice) "Copied!" else "Copy")
+                            Text(
+                                text = if (copiedNotice) "Copied!" else "Copy",
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
 
                         Button(
@@ -552,14 +678,21 @@ fun ConverterScreen(
                                 contentColor = EmeraldDark,
                             ),
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                             modifier = Modifier
                                 .weight(1.2f)
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("download_converted_txt_button"),
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Save Text (.txt)", fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "Save Text (.txt)",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                 }

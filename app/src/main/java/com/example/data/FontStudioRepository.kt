@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
 import android.net.Uri
+import android.provider.OpenableColumns
 import com.example.font.CompileResult
 import com.example.font.GlyphCompileInput
 import com.example.font.LegacyFontConverter
@@ -129,20 +130,58 @@ class FontStudioRepository(private val context: Context) {
         info to typeface
     }
 
-    suspend fun inspectLegacyFontUri(uri: Uri, preset: LegacyPreset): LegacyFontInspection = withContext(Dispatchers.IO) {
+    suspend fun inspectLegacyFontUri(
+        uri: Uri,
+        preset: LegacyPreset,
+        customMap: Map<Int, String>? = null,
+        autoDetectPreset: Boolean = true,
+    ): LegacyFontInspection = withContext(Dispatchers.IO) {
         val legacyFile = File(buildDir, "legacy_source.ttf")
         context.contentResolver.openInputStream(uri)?.use { input ->
             FileOutputStream(legacyFile).use { output -> input.copyTo(output) }
         } ?: return@withContext LegacyFontInspection(ok = false, error = "Unable to open legacy font file.")
-        LegacyFontConverter.inspectLegacyFont(legacyFile, preset)
+        val displayName = queryDisplayName(uri)
+        LegacyFontConverter.inspectLegacyFont(
+            fontFile = legacyFile,
+            preset = preset,
+            customMap = customMap,
+            autoDetectPreset = autoDetectPreset,
+            originalFileName = displayName,
+        )
     }
 
-    suspend fun reinspectCachedLegacyFont(preset: LegacyPreset): LegacyFontInspection = withContext(Dispatchers.IO) {
+    suspend fun reinspectCachedLegacyFont(
+        preset: LegacyPreset,
+        customMap: Map<Int, String>? = null,
+    ): LegacyFontInspection = withContext(Dispatchers.IO) {
         val legacyFile = File(buildDir, "legacy_source.ttf")
         if (!legacyFile.exists()) {
             return@withContext LegacyFontInspection(ok = false, error = "No legacy font file loaded yet.")
         }
-        LegacyFontConverter.inspectLegacyFont(legacyFile, preset)
+        LegacyFontConverter.inspectLegacyFont(
+            fontFile = legacyFile,
+            preset = preset,
+            customMap = customMap,
+            autoDetectPreset = false,
+        )
+    }
+
+    fun queryDisplayName(uri: Uri): String? {
+        return try {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    suspend fun readTextFromUri(uri: Uri): String? = withContext(Dispatchers.IO) {
+        try {
+            context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     suspend fun convertLegacySlotsToUnicodeTtf(

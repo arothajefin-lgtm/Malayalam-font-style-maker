@@ -347,6 +347,8 @@ private fun StudioScreenContent(
         StudioTab.CONVERTER -> ConverterScreen(
             state = state,
             onSelectPreset = viewModel::setConverterPreset,
+            onLoadCustomMapUri = viewModel::loadCustomJsonMapUri,
+            onExportMapJsonUri = viewModel::exportMappingJsonToUri,
             onLoadLegacyTtfUri = viewModel::loadLegacyFontUri,
             onConvertedFontNameChange = viewModel::updateConvertedFontName,
             onConvertedPreviewTextChange = viewModel::updateConvertedPreviewText,

@@ -50,7 +50,7 @@ private data class CompiledGlyph(
     val bounds: IntArray?, // [minX, minY, maxX, maxY]
 )
 
-private data class LigRule(val sequenceGids: List<Int>, val targetGid: Int)
+internal data class LigRule(val sequenceGids: List<Int>, val targetGid: Int)
 
 object TtfCompiler {
     private const val GRID_SIZE = 200
@@ -79,17 +79,24 @@ object TtfCompiler {
             val akhnRules = mutableListOf<LigRule>()
             val blwfRules = mutableListOf<LigRule>()
             val pstfRules = mutableListOf<LigRule>()
+            val prefRules = mutableListOf<LigRule>()
             val halfRules = mutableListOf<LigRule>()
             val baseConsonants = mutableListOf<Int>()
 
             val singles = prebuiltGlyphs.filter { it.character.codePointCount(0, it.character.length) == 1 }
             val conjuncts = prebuiltGlyphs.filter {
-                it.character.codePointCount(0, it.character.length) > 1 && it.character != "്ര"
+                it.character.codePointCount(0, it.character.length) > 1
             }
 
             var builtCount = 0
             for (item in singles) {
                 val cp = item.character.codePointAt(0)
+                if (item.character == " ") {
+                    if (item.advanceWidth > 0) {
+                        glyphs[1] = glyphs[1].copy(advanceWidth = max(20, (item.advanceWidth * fontScale).roundToInt()))
+                    }
+                    continue
+                }
                 if (charToGid.containsKey(item.character)) continue
                 val scaledLoops = item.loops.map { loop ->
                     loop.map { p -> IntPt((p.x * fontScale).roundToInt(), (p.y * fontScale).roundToInt()) }
@@ -101,12 +108,29 @@ object TtfCompiler {
                     name = "uni%04X".format(cp),
                     codePoint = cp,
                     loops = scaledLoops,
-                    advanceWidth = max(20, (item.advanceWidth * fontScale).roundToInt()),
+                    advanceWidth = max(0, (item.advanceWidth * fontScale).roundToInt()),
                     lsb = bounds?.get(0) ?: 0,
                     bounds = bounds,
                 )
                 builtCount++
                 if (cp in 0x0D15..0x0D39) baseConsonants += gid
+            }
+
+            // Ensure zero-width joiners (ZWNJ/ZWJ) exist in cmap for chillu sequences
+            for (zwCp in intArrayOf(0x200C, 0x200D)) {
+                val zwStr = zwCp.toChar().toString()
+                if (!charToGid.containsKey(zwStr)) {
+                    val gid = glyphs.size
+                    charToGid[zwStr] = gid
+                    glyphs += CompiledGlyph(
+                        name = "uni%04X".format(zwCp),
+                        codePoint = zwCp,
+                        loops = emptyList(),
+                        advanceWidth = 0,
+                        lsb = 0,
+                        bounds = null,
+                    )
+                }
             }
 
             fun ensureSingleChar(ch: String): Int {
@@ -153,6 +177,19 @@ object TtfCompiler {
                 akhnRules += LigRule(listOf(oGid, auSignGid), auGid)
             }
 
+            // Chillu ligatures for <consonant> + virama + ZWJ -> chillu glyph
+            val zwjGid = charToGid["\u200D"]
+            if (zwjGid != null && charToGid.containsKey(VIRAMA)) {
+                val viramaGid = charToGid.getValue(VIRAMA)
+                for ((cons, chillu) in LegacyMalayalamMaps.chilluZwjPairs) {
+                    val consGid = charToGid[cons]
+                    val chilluGid = charToGid[chillu]
+                    if (consGid != null && chilluGid != null) {
+                        akhnRules += LigRule(listOf(consGid, viramaGid, zwjGid), chilluGid)
+                    }
+                }
+            }
+
             var builtConjuncts = 0
             for (item in conjuncts) {
                 val scaledLoops = item.loops.map { loop ->
@@ -174,12 +211,21 @@ object TtfCompiler {
                 builtConjuncts++
 
                 val seqGids = cps.map { ensureSingleChar(String(Character.toChars(it))) }
-                when (item.character) {
-                    "്ല" -> blwfRules += LigRule(seqGids, gid)
-                    "്യ", "്വ" -> pstfRules += LigRule(seqGids, gid)
+                when {
+                    item.character == "്ര" -> {
+                        prefRules += LigRule(seqGids, gid)
+                        val raConsGid = ensureSingleChar("ര")
+                        val viramaGid = ensureSingleChar(VIRAMA)
+                        prefRules += LigRule(listOf(raConsGid, viramaGid), gid)
+                    }
+                    item.character == "്യ" || item.character == "്വ" -> {
+                        pstfRules += LigRule(seqGids, gid)
+                    }
+                    cps.size == 2 && cps[0] == 0x0D4D && cps[1] !in intArrayOf(0x0D2F, 0x0D30, 0x0D35) -> {
+                        blwfRules += LigRule(seqGids, gid)
+                    }
                     else -> {
                         akhnRules += LigRule(seqGids, gid)
-                        baseConsonants += gid
                         if (item.character == "ന്റ" && charToGid.containsKey("ൻ")) {
                             val chilluN = charToGid.getValue("ൻ")
                             val viramaGid = ensureSingleChar(VIRAMA)
@@ -194,32 +240,6 @@ object TtfCompiler {
                 return@withContext CompileResult(ok = false, error = "No mapped glyphs to convert.")
             }
 
-            if (baseConsonants.isNotEmpty()) {
-                val viramaGid = ensureSingleChar(VIRAMA)
-                val viramaGlyph = glyphs[viramaGid]
-                for (baseGid in baseConsonants) {
-                    val baseGlyph = glyphs[baseGid]
-                    val (hLoops, hAdv) = buildCombinedHalfLoops(
-                        baseLoops = baseGlyph.loops,
-                        baseAdv = baseGlyph.advanceWidth,
-                        viramaLoops = viramaGlyph.loops,
-                        baseGap = baseGap,
-                        signTight = signTight,
-                    )
-                    val hBounds = computeBounds(hLoops)
-                    val hGid = glyphs.size
-                    glyphs += CompiledGlyph(
-                        name = "${baseGlyph.name}_virama",
-                        codePoint = null,
-                        loops = hLoops,
-                        advanceWidth = hAdv,
-                        lsb = hBounds?.get(0) ?: 0,
-                        bounds = hBounds,
-                    )
-                    halfRules += LigRule(listOf(baseGid, viramaGid), hGid)
-                }
-            }
-
             val fontBytes = assembleSfnt(
                 familyName = cleanName,
                 fontScale = fontScale,
@@ -228,6 +248,7 @@ object TtfCompiler {
                 blwfRules = blwfRules,
                 halfRules = halfRules,
                 pstfRules = pstfRules,
+                prefRules = prefRules,
             )
             outputTtfFile.parentFile?.mkdirs()
             outputTtfFile.writeBytes(fontBytes)
@@ -263,12 +284,13 @@ object TtfCompiler {
             val akhnRules = mutableListOf<LigRule>()
             val blwfRules = mutableListOf<LigRule>()
             val pstfRules = mutableListOf<LigRule>()
+            val prefRules = mutableListOf<LigRule>()
             val halfRules = mutableListOf<LigRule>()
             val baseConsonants = mutableListOf<Int>()
 
             val singles = inputs.filter { it.character.codePointCount(0, it.character.length) == 1 }
             val conjuncts = inputs.filter {
-                it.character.codePointCount(0, it.character.length) > 1 && it.character != "്ര"
+                it.character.codePointCount(0, it.character.length) > 1
             }
 
             var builtCount = 0
@@ -379,6 +401,7 @@ object TtfCompiler {
                 when (item.character) {
                     "്ല" -> blwfRules += LigRule(seqGids, gid)
                     "്യ", "്വ" -> pstfRules += LigRule(seqGids, gid)
+                    "്ര" -> prefRules += LigRule(seqGids, gid)
                     else -> {
                         akhnRules += LigRule(seqGids, gid)
                         baseConsonants += gid
@@ -430,6 +453,7 @@ object TtfCompiler {
                 blwfRules = blwfRules,
                 halfRules = halfRules,
                 pstfRules = pstfRules,
+                prefRules = prefRules,
             )
             outputTtfFile.parentFile?.mkdirs()
             outputTtfFile.writeBytes(fontBytes)
@@ -736,6 +760,7 @@ object TtfCompiler {
         blwfRules: List<LigRule>,
         halfRules: List<LigRule>,
         pstfRules: List<LigRule>,
+        prefRules: List<LigRule> = emptyList(),
     ): ByteArray {
         val ascender = (850f * max(1f, fontScale)).roundToInt()
         val descender = (-220f * max(1f, fontScale)).roundToInt()
@@ -839,7 +864,7 @@ object TtfCompiler {
         val os2Bytes = buildOs2(glyphs, ascender, descender)
         val nameBytes = buildNameTable(familyName)
         val postBytes = buildPostTable()
-        val gsubBytes = buildGsubTable(akhnRules, blwfRules, halfRules, pstfRules)
+        val gsubBytes = buildGsubTable(akhnRules, blwfRules, halfRules, pstfRules, prefRules)
 
         val tableMap = linkedMapOf<String, ByteArray>(
             "OS/2" to os2Bytes,
@@ -1155,11 +1180,90 @@ object TtfCompiler {
         return header + f4 + f12
     }
 
+    internal fun buildGsubTableForSlotMap(
+        singleCpToGid: Map<Int, Int>,
+        multiCharSlots: List<Pair<String, Int>>,
+    ): ByteArray? {
+        val akhnRules = mutableListOf<LigRule>()
+        val blwfRules = mutableListOf<LigRule>()
+        val pstfRules = mutableListOf<LigRule>()
+        val prefRules = mutableListOf<LigRule>()
+
+        val oGid = singleCpToGid[0x0D12]
+        val auSignGid = singleCpToGid[0x0D57]
+        val auGid = singleCpToGid[0x0D14]
+        if (oGid != null && auSignGid != null && auGid != null) {
+            akhnRules += LigRule(listOf(oGid, auSignGid), auGid)
+        }
+
+        val chilluNGid = singleCpToGid[0x0D7B]
+        val viramaGid = singleCpToGid[0x0D4D]
+        val raGid = singleCpToGid[0x0D31]
+        val raConsGid = singleCpToGid[0x0D30]
+        val zwjGid = singleCpToGid[0x200D]
+
+        if (zwjGid != null && viramaGid != null) {
+            for ((cons, chillu) in LegacyMalayalamMaps.chilluZwjPairs) {
+                val consGid = singleCpToGid[cons.codePointAt(0)]
+                val chilluGid = singleCpToGid[chillu.codePointAt(0)]
+                if (consGid != null && chilluGid != null) {
+                    akhnRules += LigRule(listOf(consGid, viramaGid, zwjGid), chilluGid)
+                }
+            }
+        }
+
+        for ((str, targetGid) in multiCharSlots) {
+            if (targetGid <= 0) continue
+            val cps = toCodePoints(str)
+            if (cps.size < 2) continue
+            val seqGids = ArrayList<Int>(cps.size)
+            var missing = false
+            for (cp in cps) {
+                val gid = singleCpToGid[cp]
+                if (gid == null || gid <= 0) {
+                    missing = true
+                    break
+                }
+                seqGids += gid
+            }
+            if (missing) continue
+
+            when {
+                str == "്ര" -> {
+                    prefRules += LigRule(seqGids, targetGid)
+                    if (raConsGid != null && viramaGid != null) {
+                        prefRules += LigRule(listOf(raConsGid, viramaGid), targetGid)
+                    }
+                }
+                str == "്യ" || str == "്വ" -> {
+                    pstfRules += LigRule(seqGids, targetGid)
+                }
+                cps.size == 2 && cps[0] == 0x0D4D && cps[1] !in intArrayOf(0x0D2F, 0x0D30, 0x0D35) -> {
+                    blwfRules += LigRule(seqGids, targetGid)
+                }
+                else -> {
+                    akhnRules += LigRule(seqGids, targetGid)
+                    if (str == "ന്റ" && chilluNGid != null && viramaGid != null && raGid != null) {
+                        akhnRules += LigRule(listOf(chilluNGid, viramaGid, raGid), targetGid)
+                    }
+                }
+            }
+        }
+        return buildGsubTable(
+            akhnRules = akhnRules,
+            blwfRules = blwfRules,
+            halfRules = emptyList(),
+            pstfRules = pstfRules,
+            prefRules = prefRules,
+        )
+    }
+
     private fun buildGsubTable(
         akhnRules: List<LigRule>,
         blwfRules: List<LigRule>,
         halfRules: List<LigRule>,
         pstfRules: List<LigRule>,
+        prefRules: List<LigRule> = emptyList(),
     ): ByteArray? {
         val lookups = mutableListOf<ByteArray>()
         val featureEntries = mutableListOf<Pair<String, Int>>()
@@ -1180,6 +1284,7 @@ object TtfCompiler {
         if (akhnIdx != null) addFeatureLookup("liga", akhnRules, reuseLookupIndex = akhnIdx)
         addFeatureLookup("blwf", blwfRules)
         addFeatureLookup("half", halfRules)
+        addFeatureLookup("pref", prefRules)
         addFeatureLookup("pstf", pstfRules)
 
         if (lookups.isEmpty() || featureEntries.isEmpty()) return null

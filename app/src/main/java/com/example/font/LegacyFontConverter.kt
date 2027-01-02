@@ -38,6 +38,9 @@ object LegacyFontConverter {
     suspend fun inspectLegacyFont(
         fontFile: File,
         preset: LegacyPreset,
+        customMap: Map<Int, String>? = null,
+        autoDetectPreset: Boolean = false,
+        originalFileName: String? = null,
     ): LegacyFontInspection = withContext(Dispatchers.Default) {
         try {
             val bytes = fontFile.readBytes()
@@ -87,19 +90,65 @@ object LegacyFontConverter {
                 buf.getShort(hheaRange.first + 34).toInt() and 0xFFFF
             } else 0
 
+            val info = TtfInspector.inspect(fontFile)
+            val fontName = info.fontName.ifBlank {
+                originalFileName?.substringBeforeLast('.') ?: fontFile.nameWithoutExtension
+            }
+            val effectivePreset = if (customMap == null && autoDetectPreset) {
+                LegacyMalayalamMaps.detectPresetFromNames(
+                    listOfNotNull(originalFileName, fontName, fontFile.nameWithoutExtension),
+                )
+            } else {
+                preset
+            }
+
             val cmap = readAnyCmap(buf, tables["cmap"])
             val scaleTo1000 = 1000f / upm.toFloat()
-            val map = LegacyMalayalamMaps.mapForPreset(preset)
+            val map = customMap ?: LegacyMalayalamMaps.mapForPreset(effectivePreset)
 
-            val slots = mutableListOf<LegacySlotMapping>()
+            data class RawSlot(
+                val normCp: Int,
+                val targetUni: String,
+                val gid: Int,
+            )
+
+            val rawSlots = mutableListOf<RawSlot>()
             val seenTargets = HashSet<String>()
 
+            // Pass 1: mapped legacy Malayalam slots
             for ((cp, gid) in cmap.entries.sortedBy { it.key }) {
                 if (gid <= 0 || gid >= numGlyphs) continue
                 val normCp = LegacyMalayalamMaps.normalizeLegacyCodePoint(cp)
                 val targetUni = map[normCp] ?: continue
-                if (targetUni == " " || !seenTargets.add(targetUni)) continue
+                if (!seenTargets.add(targetUni)) continue
+                rawSlots += RawSlot(normCp, targetUni, gid)
+            }
 
+            // Pass 2: preserve ASCII digits, space, and punctuation unless key was used for Malayalam
+            for ((cp, gid) in cmap.entries.sortedBy { it.key }) {
+                if (gid <= 0 || gid >= numGlyphs) continue
+                val normCp = LegacyMalayalamMaps.normalizeLegacyCodePoint(cp)
+                if (normCp in 0x20..0x7E && !map.containsKey(normCp)) {
+                    val targetUni = normCp.toChar().toString()
+                    if (seenTargets.add(targetUni)) {
+                        rawSlots += RawSlot(normCp, targetUni, gid)
+                    }
+                }
+            }
+
+            val cffLoopsByGid: Map<Int, List<List<IntPt>>> = if (cffRange != null) {
+                val gids = rawSlots.map { it.gid }.toSet()
+                CffOutlineExtractor.extractAllGlyphLoops(
+                    cffBytes = bytes.copyOfRange(cffRange.first, cffRange.last + 1),
+                    scaleTo1000 = scaleTo1000,
+                    gidSet = gids,
+                )
+            } else {
+                emptyMap()
+            }
+
+            val slots = mutableListOf<LegacySlotMapping>()
+            for (rs in rawSlots) {
                 val loops = if (!isCffOtf && glyfRange != null && locaRange != null) {
                     val extracted = extractTrueTypeGlyphLoops(
                         buf = buf,
@@ -107,37 +156,34 @@ object LegacyFontConverter {
                         locaBase = locaRange.first,
                         indexToLocFormat = indexToLocFormat,
                         numGlyphs = numGlyphs,
-                        gid = gid,
+                        gid = rs.gid,
                         scale = scaleTo1000,
                         depth = 0,
                     )
-                    if (extracted.isEmpty()) continue
+                    if (extracted.isEmpty() && rs.normCp != 0x20) continue
                     extracted
                 } else {
-                    emptyList()
+                    cffLoopsByGid[rs.gid].orEmpty()
                 }
 
-                val rawAdv = readAdvanceWidth(buf, hmtxRange, numberOfHMetrics, gid)
-                val adv = if (rawAdv > 0) (rawAdv * scaleTo1000).roundToInt() else 500
-                val label = if (normCp in 33..126) "'${normCp.toChar()}'" else "0x%02X".format(normCp)
+                val rawAdv = readAdvanceWidth(buf, hmtxRange, numberOfHMetrics, rs.gid)
+                val adv = if (rawAdv > 0) (rawAdv * scaleTo1000).roundToInt() else if (rs.normCp == 0x20) 260 else 500
+                val label = if (rs.normCp in 33..126) "'${rs.normCp.toChar()}'" else "0x%02X".format(rs.normCp)
 
                 slots += LegacySlotMapping(
-                    legacyCodePoint = normCp,
+                    legacyCodePoint = rs.normCp,
                     legacyLabel = label,
-                    glyphId = gid,
-                    targetUnicodeChar = targetUni,
+                    glyphId = rs.gid,
+                    targetUnicodeChar = rs.targetUni,
                     loops = loops,
                     advanceWidth = adv,
                 )
             }
 
-            val info = TtfInspector.inspect(fontFile)
-            val fontName = info.fontName.ifBlank { fontFile.nameWithoutExtension }
-
             LegacyFontInspection(
                 ok = true,
                 fontName = fontName,
-                presetUsed = preset,
+                presetUsed = effectivePreset,
                 isCffOtf = isCffOtf,
                 totalCmapEntries = cmap.size,
                 mappedSlots = slots,
@@ -154,14 +200,39 @@ object LegacyFontConverter {
         slots: List<LegacySlotMapping>,
         outputFontFile: File,
     ): CompileResult {
-        if (isCffOtf && sourceFile != null && sourceFile.exists()) {
+        val wantsOtf = outputFontFile.extension.equals("otf", ignoreCase = true)
+        val hasLoops = slots.any { it.loops.isNotEmpty() }
+        if (isCffOtf && sourceFile != null && sourceFile.exists() && (wantsOtf || !hasLoops)) {
             return rebuildCffOtfWithUnicodeCmap(sourceFile, familyName, slots, outputFontFile)
         }
-        val inputs = slots.map { slot ->
-            PrebuiltGlyphInput(
-                character = slot.targetUnicodeChar,
-                loops = slot.loops,
-                advanceWidth = slot.advanceWidth,
+        val byChar = LinkedHashMap<String, PrebuiltGlyphInput>()
+        for (slot in slots) {
+            if (!byChar.containsKey(slot.targetUnicodeChar)) {
+                byChar[slot.targetUnicodeChar] = PrebuiltGlyphInput(
+                    character = slot.targetUnicodeChar,
+                    loops = slot.loops,
+                    advanceWidth = slot.advanceWidth,
+                )
+            }
+        }
+        // Build composite vowels/signs (ഈ, ഊ, ഐ, ഓ, ഔ, ൈ, ൊ, ോ, ൌ) from two pieces when missing
+        for ((composed, parts) in LegacyMalayalamMaps.composeRules) {
+            if (byChar.containsKey(composed)) continue
+            val partInputs = parts.map { byChar[it.toString()] }
+            if (partInputs.any { it == null }) continue
+            val combinedLoops = mutableListOf<List<IntPt>>()
+            var xOffset = 0
+            for (p in partInputs) {
+                val part = p!!
+                for (loop in part.loops) {
+                    combinedLoops += loop.map { pt -> IntPt(pt.x + xOffset, pt.y) }
+                }
+                xOffset += part.advanceWidth
+            }
+            byChar[composed] = PrebuiltGlyphInput(
+                character = composed,
+                loops = combinedLoops,
+                advanceWidth = xOffset.coerceAtLeast(20),
             )
         }
         return TtfCompiler.compileFromPrebuiltGlyphs(
@@ -169,7 +240,7 @@ object LegacyFontConverter {
             baseGap = 14,
             fontScale = 1.0f,
             signTight = 26,
-            prebuiltGlyphs = inputs,
+            prebuiltGlyphs = byChar.values.toList(),
             outputTtfFile = outputFontFile,
         )
     }
@@ -187,8 +258,8 @@ object LegacyFontConverter {
     )
 
     /**
-     * Rebuilds an OpenType CFF (.otf) font with a Unicode Format-4 cmap table mapping
-     * legacy glyph IDs to their Unicode Malayalam codepoints while preserving CFF outlines.
+     * Rebuilds an OpenType CFF (.otf) font with a Unicode Format-4 cmap table and GSUB ligatures
+     * while preserving CFF outlines.
      */
     private suspend fun rebuildCffOtfWithUnicodeCmap(
         sourceOtf: File,
@@ -205,6 +276,7 @@ object LegacyFontConverter {
             val sfntVersion = buf.getInt(0)
             val numTables = buf.getShort(4).toInt() and 0xFFFF
             val rawTables = linkedMapOf<String, ByteArray>()
+            val tableRanges = linkedMapOf<String, IntRange>()
             for (i in 0 until numTables) {
                 val off = 12 + i * 16
                 if (off + 16 > src.size) break
@@ -213,23 +285,41 @@ object LegacyFontConverter {
                 val tLen = buf.getInt(off + 12)
                 if (tOff >= 0 && tLen >= 0 && tOff + tLen <= src.size) {
                     rawTables[tag] = src.copyOfRange(tOff, tOff + tLen)
+                    tableRanges[tag] = tOff until (tOff + tLen)
                 }
             }
 
+            val origNumGlyphs = tableRanges["maxp"]?.let { r ->
+                if (r.first + 6 <= src.size) buf.getShort(r.first + 4).toInt() and 0xFFFF else 0
+            } ?: 0
+            val origCmap = readAnyCmap(buf, tableRanges["cmap"])
+            val spaceGid = origCmap[0x0020]
+                ?: origCmap[0xF020]
+                ?: (if (origNumGlyphs > 1) 1 else 0)
+
             val singleMap = linkedMapOf<Int, Int>()
+            val multiCharSlots = mutableListOf<Pair<String, Int>>()
             for (slot in slots) {
                 if (slot.targetUnicodeChar.codePointCount(0, slot.targetUnicodeChar.length) == 1) {
                     val cp = slot.targetUnicodeChar.codePointAt(0)
                     if (cp in 0..0xFFFF && !singleMap.containsKey(cp)) {
                         singleMap[cp] = slot.glyphId
                     }
+                } else {
+                    multiCharSlots += slot.targetUnicodeChar to slot.glyphId
                 }
             }
-            singleMap.putIfAbsent(0x0020, 0)
-            singleMap.putIfAbsent(0x00A0, 0)
+            singleMap.putIfAbsent(0x0020, spaceGid)
+            singleMap.putIfAbsent(0x00A0, spaceGid)
 
             rawTables["cmap"] = buildFormat4CmapTable(singleMap)
             rawTables["name"] = buildSimpleNameTable(familyName.ifBlank { "ConvertedUnicodeFont" })
+            val gsubBytes = TtfCompiler.buildGsubTableForSlotMap(singleMap, multiCharSlots)
+            if (gsubBytes != null) {
+                rawTables["GSUB"] = gsubBytes
+            } else {
+                rawTables.remove("GSUB")
+            }
             rawTables.remove("DSIG")
 
             val outBytes = assembleSfnt(sfntVersion, rawTables)
@@ -237,8 +327,8 @@ object LegacyFontConverter {
             outputOtfFile.writeBytes(outBytes)
             CompileResult(
                 ok = true,
-                glyphCount = singleMap.size,
-                conjunctCount = slots.count { it.targetUnicodeChar.length > 1 },
+                glyphCount = singleMap.size + multiCharSlots.size,
+                conjunctCount = multiCharSlots.size,
                 ttfFile = outputOtfFile,
             )
         } catch (t: Throwable) {
